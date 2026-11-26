@@ -1,0 +1,26 @@
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.11.1
+    ports:
+      - "127.0.0.1:8123:8123"
+    volumes:
+      - ha_config:/config
+      - ./custom_components/qcells:/config/custom_components/qcells:ro
+    depends_on:
+      - mqtt
+
+  mqtt:
+    image: eclipse-mosquitto:2.0.21
+    volumes:
+      - ./dev/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
+  fixture:
+    image: eclipse-mosquitto:2.0.21
+    entrypoint: ["/bin/sh", "/fixture/publish.sh"]
+    volumes:
+      - ./dev/publish.sh:/fixture/publish.sh:ro
+    depends_on:
+      - mqtt
+
+volumes:
+  ha_config:

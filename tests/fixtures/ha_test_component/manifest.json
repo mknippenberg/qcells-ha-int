@@ -1,0 +1,7 @@
+{
+  "domain": "qcells_test_fixture",
+  "name": "Qcells smoke test fixture",
+  "version": "0.1.0",
+  "documentation": "https://example.com",
+  "dependencies": ["mqtt", "qcells"]
+}
