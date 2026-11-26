@@ -40,10 +40,10 @@ docker compose config -q
 python3 tests/ha_smoke.py
 ```
 
-CI also runs Home Assistant smoke validation, Ruff, Hassfest and HACS
-validation. All CI tests use synthetic data, not the home network. The HACS
-action requires a public repository and fails while this repository is private;
-it cannot be validated by that action until publication is explicitly chosen.
+CI also runs Home Assistant smoke validation, Ruff and Hassfest. All CI tests
+use synthetic data, not the home network. HACS validation is temporarily
+commented out because its action requires a public repository; re-enable it
+when preparing for HACS publication.
 
 ## Real-device discovery
 
