@@ -1,6 +1,7 @@
 {
   "domain": "qcells",
   "name": "Qcells",
+  "after_dependencies": ["mqtt"],
   "codeowners": ["@mknippenberg"],
   "config_flow": true,
   "documentation": "https://github.com/mknippenberg/qcells-ha-int",

@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import aiomqtt
 from homeassistant.components import mqtt
@@ -24,6 +24,7 @@ from .const import (
     DEMO_TOPIC,
     DEMO_UNIQUE_ID,
     DOMAIN,
+    LIVE_FUTURE_TOLERANCE_SECONDS,
     LIVE_POWER_TOPIC,
     LIVE_RECONNECT_SECONDS,
     LIVE_STALE_SECONDS,
@@ -31,7 +32,7 @@ from .const import (
     STALE_SECONDS,
 )
 from .demo_payload import parse_demo_payload
-from .live_payload import parse_live_power
+from .live_payload import is_new_live_message, parse_live_payload
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -131,6 +132,7 @@ class LivePowerSensor(SensorEntity):
         self._host = entry.data["host"]
         self._port = entry.data["port"]
         self._cancel_expiry = None
+        self._last_gateway_timestamp = None
 
     async def async_added_to_hass(self) -> None:
         """Start the separate read-only gateway MQTT connection."""
@@ -156,7 +158,7 @@ class LivePowerSensor(SensorEntity):
                 ) as client:
                     await client.subscribe(LIVE_POWER_TOPIC, qos=0)
                     async for message in client.messages:
-                        self._message_received(message.payload)
+                        self._message_received(message.payload, message.retain)
             except (aiomqtt.MqttError, OSError) as err:
                 self._mark_unavailable()
                 _LOGGER.warning(
@@ -166,18 +168,35 @@ class LivePowerSensor(SensorEntity):
                 )
                 await asyncio.sleep(LIVE_RECONNECT_SECONDS)
 
-    def _message_received(self, payload: bytes) -> None:
+    def _message_received(self, payload: bytes, retained: bool) -> None:
         try:
-            self._attr_native_value = parse_live_power(payload.decode("utf-8"))
+            power, timestamp = parse_live_payload(
+                payload.decode("utf-8"),
+                now=dt_util.utcnow().timestamp(),
+                max_age=LIVE_STALE_SECONDS,
+                future_tolerance=LIVE_FUTURE_TOLERANCE_SECONDS,
+            )
         except (UnicodeDecodeError, ValueError):
-            _LOGGER.warning("Ignoring malformed gateway power telemetry")
+            _LOGGER.warning("Ignoring invalid or stale gateway telemetry; verify gateway clock")
             return
+        if not is_new_live_message(
+            retained=retained,
+            timestamp=timestamp,
+            last_timestamp=self._last_gateway_timestamp,
+        ):
+            _LOGGER.warning("Ignoring retained or out-of-order gateway telemetry")
+            return
+        self._last_gateway_timestamp = timestamp
+        self._attr_native_value = power
         self._attr_available = True
         self._cancel_timer()
         self._cancel_expiry = async_track_point_in_utc_time(
             self.hass,
             self._expire,
-            dt_util.utcnow() + timedelta(seconds=LIVE_STALE_SECONDS),
+            datetime.fromtimestamp(
+                timestamp + LIVE_STALE_SECONDS,
+                timezone.utc,
+            ),
         )
         self.async_write_ha_state()
 

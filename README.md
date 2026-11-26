@@ -70,7 +70,10 @@ sensor becomes unavailable after 150 seconds without a valid update. It listens
 through its own anonymous MQTT connection configured with the gateway host and
 port. Add the **Qcells** integration, choose **Read-only gateway telemetry**,
 and enter those values; it does not require or change Home Assistant's MQTT
-broker.
+broker. Messages with retained, stale, future-skewed or non-increasing top-level
+Unix-second timestamps are ignored. A reading expires 150 seconds after its
+gateway timestamp, and timestamps may be at most 30 seconds ahead of Home
+Assistant's clock. If readings remain unavailable, verify both clocks.
 
 The included test broker is separate from the gateway and serves only demo
 mode and synthetic test traffic. Do not change production HA's broker or point
