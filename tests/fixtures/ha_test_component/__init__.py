@@ -139,14 +139,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             monthly = registry.async_get_entity_id("sensor", "qcells", "qcells_live_energy_monthly")
             if not all((estimate, daily, monthly)):
                 raise RuntimeError("Built-in energy estimates were not registered")
-            for entity_id, state_class in (
-                (estimate, "total_increasing"),
-                (daily, "measurement"),
-                (monthly, "measurement"),
-            ):
+            for entity_id in (estimate, daily, monthly):
                 state = hass.states.get(entity_id)
                 assert state.attributes["device_class"] == "energy"
-                assert state.attributes["state_class"] == state_class
+                assert state.attributes["state_class"] == "total_increasing"
                 assert state.attributes["unit_of_measurement"] == "kWh"
 
             # Exercise the HA-backed rollover callback with a synthetic local month boundary.

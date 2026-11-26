@@ -102,9 +102,9 @@ verify energy counter semantics before using values for long-term statistics.
 Live mode automatically creates **Estimated solar energy**, **Estimated solar
 energy today**, and **Estimated solar energy this month** on the Qcells Gateway
 device. No Integral or Utility Meter helper is required. The cumulative sensor
-is in kWh with device class `energy` and state class `total_increasing`; daily
-and monthly snapshots use `measurement` and reset at local midnight and the
-start of the local month.
+and both summaries are in kWh with device class `energy` and state class
+`total_increasing`. Daily and monthly summaries reset at local midnight and
+the start of the local month.
 
 To install an update, copy `custom_components/qcells` to Home Assistant's
 `custom_components/qcells` and restart HA. Keep the existing live Qcells

@@ -169,6 +169,7 @@ class EnergySensor(SensorEntity):
 
     _attr_has_entity_name = True
     _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
     _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
     _attr_suggested_display_precision = 3
     _attr_device_info = DeviceInfo(identifiers={(DOMAIN, LIVE_UNIQUE_ID)}, name="Qcells Gateway")
@@ -182,9 +183,6 @@ class EnergySensor(SensorEntity):
             "daily": "Estimated solar energy today",
             "monthly": "Estimated solar energy this month",
         }[kind]
-        self._attr_state_class = (
-            SensorStateClass.TOTAL_INCREASING if kind == "total" else SensorStateClass.MEASUREMENT
-        )
 
     @property
     def native_value(self) -> float:
