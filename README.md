@@ -41,7 +41,9 @@ python3 tests/ha_smoke.py
 ```
 
 CI also runs Home Assistant smoke validation, Ruff, Hassfest and HACS
-validation. All CI tests use synthetic data, not the home network.
+validation. All CI tests use synthetic data, not the home network. The HACS
+action requires a public repository and fails while this repository is private;
+it cannot be validated by that action until publication is explicitly chosen.
 
 ## Real-device discovery
 
@@ -57,6 +59,18 @@ The test broker is separate from the gateway and the demo topic is invented.
 Do not point the demo at the gateway or switch your production HA MQTT broker
 to the gateway. A later real-device implementation must accommodate an
 existing HA MQTT broker without requiring it to be replaced.
+
+For the separate live-device follow-up:
+
+1. Confirm the gateway's identity without changing its configuration.
+2. Observe MQTT messages read-only, preferably while solar generation is
+   changing. Record only sanitized topics and payload structure; do not publish
+   commands or commit raw messages.
+3. Compare candidate power values and units with the Qcells app at matching
+   times. Check whether a cumulative energy value exists and determine its
+   units, update frequency and reset behavior before using it as a counter.
+4. If the mapping cannot be verified, keep live sensors unavailable rather
+   than treating demo or guessed data as real production.
 
 Once a trustworthy cumulative production counter is known, it can become an
 Energy-compatible sensor. If only power is available, the
