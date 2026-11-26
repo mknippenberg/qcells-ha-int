@@ -7,6 +7,9 @@ reads only its reported total power. It does not control a Qcells system.
 Gateway identity and energy counter semantics are not verified; live energy
 and per-inverter sensors are not exposed.
 
+For versioning, PR title conventions, and the manual release procedure, see
+[Versioning and releases](RELEASE.md).
+
 ## Run locally
 
 Requirements: Docker with Compose. The development stack uses Home Assistant

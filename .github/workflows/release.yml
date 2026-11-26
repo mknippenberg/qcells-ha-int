@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag on the current main commit (for example v0.1.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Require main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          test "$REF" = "refs/heads/main" || {
+            echo "Run this workflow on main." >&2
+            exit 1
+          }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tag and manifest
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/release_checks.py tag "$TAG"
+          tag_commit=$(git rev-parse --verify "refs/tags/${TAG}^{commit}")
+          main_commit=$(git rev-parse HEAD)
+          test "$tag_commit" = "$main_commit" || {
+            echo "Tag must point to the current main commit." >&2
+            exit 1
+          }
+          remote_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          test "$remote_commit" = "$main_commit" || {
+            echo "Remote tag no longer points to the checked-out main commit." >&2
+            exit 1
+          }
+      - name: Publish release with generated notes
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes
