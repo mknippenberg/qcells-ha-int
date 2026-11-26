@@ -1,0 +1,12 @@
+{
+  "domain": "qcells",
+  "name": "Qcells",
+  "codeowners": ["@mknippenberg"],
+  "config_flow": true,
+  "dependencies": ["mqtt"],
+  "documentation": "https://github.com/mknippenberg/qcells-ha-int",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/mknippenberg/qcells-ha-int/issues",
+  "version": "0.1.0"
+}

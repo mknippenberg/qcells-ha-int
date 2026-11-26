@@ -1,0 +1,6 @@
+homeassistant:
+
+logger:
+  default: warning
+
+qcells_test_fixture:

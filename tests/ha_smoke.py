@@ -1,0 +1,55 @@
+"""Exercise the real HA config flow, MQTT sensors, expiry, and recovery."""
+
+import secrets
+import subprocess
+import time
+
+PROJECT = "qcells-smoke-" + secrets.token_hex(4)
+COMPOSE = [
+    "docker",
+    "compose",
+    "-p",
+    PROJECT,
+    "-f",
+    "compose.yaml",
+    "-f",
+    "tests/fixtures/compose.test.yaml",
+]
+
+
+def run(*args, capture_output=False):
+    return subprocess.run([*COMPOSE, *args], check=True, text=True, capture_output=capture_output)
+
+
+def wait_for(marker, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = run("logs", "--no-color", "homeassistant", capture_output=True)
+        logs = result.stdout + result.stderr
+        if "QCELLS_SMOKE_FAILED" in logs:
+            raise RuntimeError(logs)
+        if marker in logs:
+            return
+        time.sleep(2)
+    raise TimeoutError(f"Timed out waiting for {marker}:\n{logs}")
+
+
+def main():
+    try:
+        run("up", "-d", "--quiet-pull")
+        wait_for("QCELLS_SMOKE_READY", 180)
+        run("stop", "fixture")
+        wait_for("QCELLS_SMOKE_STALE", 60)
+        run("start", "fixture")
+        wait_for("QCELLS_SMOKE_RECOVERED", 60)
+        run("stop", "mqtt")
+        wait_for("QCELLS_SMOKE_BROKER_STALE", 60)
+        run("start", "mqtt")
+        wait_for("QCELLS_SMOKE_PASSED", 80)
+        print("Home Assistant MQTT smoke test passed")
+    finally:
+        run("down", "--volumes", "--remove-orphans")
+
+
+if __name__ == "__main__":
+    main()

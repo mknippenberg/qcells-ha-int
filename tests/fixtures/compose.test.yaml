@@ -1,0 +1,6 @@
+services:
+  homeassistant:
+    ports: !override []
+    volumes:
+      - ./tests/fixtures/configuration.yaml:/config/configuration.yaml:ro
+      - ./tests/fixtures/ha_test_component:/config/custom_components/qcells_test_fixture:ro
