@@ -4,6 +4,8 @@ import asyncio
 import logging
 import math
 import os
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from homeassistant.components import mqtt
 from homeassistant.config_entries import SOURCE_USER
@@ -12,6 +14,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
+
+from custom_components.qcells.energy import EnergyEstimate
+from custom_components.qcells.sensor import LiveEnergy
 
 _LOGGER = logging.getLogger(__name__)
 GATEWAY_HOST = os.environ.get("QCELLS_GATEWAY_HOST", "mqtt")
@@ -129,38 +134,40 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             assert energy_state.attributes["device_class"] == "energy"
             assert energy_state.attributes["state_class"] == "total_increasing"
             assert energy_state.attributes["unit_of_measurement"] == "kWh"
-            estimate = None
+            estimate = registry.async_get_entity_id("sensor", "qcells", "qcells_live_energy_total")
+            daily = registry.async_get_entity_id("sensor", "qcells", "qcells_live_energy_daily")
+            monthly = registry.async_get_entity_id("sensor", "qcells", "qcells_live_energy_monthly")
+            if not all((estimate, daily, monthly)):
+                raise RuntimeError("Built-in energy estimates were not registered")
+            for entity_id in (estimate, daily, monthly):
+                state = hass.states.get(entity_id)
+                assert state.attributes["device_class"] == "energy"
+                assert state.attributes["state_class"] == "total_increasing"
+                assert state.attributes["unit_of_measurement"] == "kWh"
+
+            # Exercise the HA-backed rollover callback with a synthetic local month boundary.
+            before = datetime(2026, 5, 1, 4, 59, 30, tzinfo=timezone.utc)
+            after = before + timedelta(seconds=60)
+            model = EnergyEstimate(ZoneInfo("America/Chicago"), before)
+            model.sample(1000, before.timestamp(), before, 150)
+            rollover = LiveEnergy(hass, model, Store(hass, 1, "qcells_rollover_smoke"))
+            rollover.rollover(after)
+            model.sample(3000, after.timestamp(), after, 150)
+            if not math.isclose(model.daily, 2500 * 30 / 3_600_000):
+                raise RuntimeError("Built-in daily rollover split is incorrect")
+            if model.daily != model.monthly:
+                raise RuntimeError("Built-in monthly rollover split is incorrect")
+            rollover.stop()
             last_before_gap = None
             if EXPECT_SYNTHETIC_LIVE_VALUE:
-                flow = await hass.config_entries.flow.async_init(
-                    "integration", context={"source": SOURCE_USER}
-                )
-                result = await hass.config_entries.flow.async_configure(
-                    flow["flow_id"],
-                    {
-                        "name": "Qcells estimated solar energy",
-                        "source": live_power,
-                        "method": "trapezoidal",
-                        "unit_prefix": "k",
-                        "unit_time": "h",
-                        "round": 6,
-                    },
-                )
-                if result["type"] != "create_entry":
-                    raise RuntimeError(f"Integral helper setup failed: {result}")
-                entry_id = result["result"].entry_id
-                estimate = registry.async_get_entity_id("sensor", "integration", entry_id)
-                if not estimate:
-                    raise RuntimeError("Integral helper entity was not registered")
 
                 def capture_gap(event):
                     nonlocal last_before_gap
-                    old, new = event.data["old_state"], event.data["new_state"]
-                    if new and new.state == "unavailable" and old:
-                        if old.state not in ("unknown", "unavailable"):
-                            last_before_gap = float(old.state)
+                    new = event.data["new_state"]
+                    if new and new.state == "unavailable":
+                        last_before_gap = float(hass.states.get(estimate).state)
 
-                async_track_state_change_event(hass, [estimate], capture_gap)
+                async_track_state_change_event(hass, [live_power], capture_gap)
                 for _ in range(30):
                     state = hass.states.get(estimate)
                     if state and state.state not in ("unknown", "unavailable"):
@@ -168,12 +175,11 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                             break
                     await asyncio.sleep(1)
                 else:
-                    raise RuntimeError("Integral helper did not accumulate energy")
+                    raise RuntimeError("Built-in estimate did not accumulate energy")
                 if not 0.001 <= float(state.state) <= 0.1:
-                    raise RuntimeError("Integral helper produced an unexpected kWh estimate")
-                assert state.attributes["device_class"] == "energy"
-                assert state.attributes["state_class"] == "total"
-                assert state.attributes["unit_of_measurement"] == "kWh"
+                    raise RuntimeError("Built-in estimate produced an unexpected kWh value")
+                if abs(float(hass.states.get(daily).state) - float(state.state)) > 0.000002:
+                    raise RuntimeError("Daily estimate does not match the initial cumulative total")
             await mqtt.async_publish(hass, "qcells_demo/telemetry", '{"power_w":"bad"}')
             await asyncio.sleep(1)
             assert hass.states.get(power).state == "360.0"
@@ -222,8 +228,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                 raise RuntimeError("Demo sensors did not expire after broker stopped")
             if not EXPECT_SYNTHETIC_LIVE_VALUE and not live_value_is_valid():
                 raise RuntimeError("Live gateway telemetry depended on the HA MQTT broker")
-            if estimate and last_before_gap is None:
-                raise RuntimeError("Integral helper did not become unavailable")
+            if EXPECT_SYNTHETIC_LIVE_VALUE and last_before_gap is None:
+                raise RuntimeError("Live power did not become unavailable")
             _LOGGER.warning("QCELLS_SMOKE_BROKER_STALE")
 
             for _ in range(60):
@@ -236,12 +242,12 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                 await asyncio.sleep(1)
             else:
                 raise RuntimeError("Demo sensors did not recover after broker restart")
-            if estimate:
+            if EXPECT_SYNTHETIC_LIVE_VALUE:
                 state = hass.states.get(estimate)
                 if state.state in ("unknown", "unavailable"):
-                    raise RuntimeError("Integral helper did not recover")
+                    raise RuntimeError("Built-in estimate did not recover")
                 if abs(float(state.state) - last_before_gap) > 0.000002:
-                    raise RuntimeError("Integral helper integrated across an unavailable gap")
+                    raise RuntimeError("Built-in estimate integrated across an unavailable gap")
                 await store.async_save({"entity_id": estimate, "value": float(state.state)})
 
                 async def save_at_shutdown(_event):
@@ -259,7 +265,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
 
 async def exercise_restored(hass: HomeAssistant, saved: dict) -> None:
-    """Verify the native helper restores its total and does not bridge downtime."""
+    """Verify built-in estimates restore and do not bridge downtime."""
     entity_id = saved["entity_id"]
     for _ in range(60):
         state = hass.states.get(entity_id)
@@ -267,7 +273,7 @@ async def exercise_restored(hass: HomeAssistant, saved: dict) -> None:
             break
         await asyncio.sleep(1)
     else:
-        raise RuntimeError("Integral helper was not restored")
+        raise RuntimeError("Built-in estimate was not restored")
     _LOGGER.warning("QCELLS_ENERGY_RESTORED")
     for _ in range(60):
         state = hass.states.get(entity_id)
@@ -275,10 +281,10 @@ async def exercise_restored(hass: HomeAssistant, saved: dict) -> None:
             break
         await asyncio.sleep(0.25)
     else:
-        raise RuntimeError("Integral helper did not recover after restart")
+        raise RuntimeError("Built-in estimate did not recover after restart")
     if abs(float(state.state) - saved["value"]) > 0.000002:
         raise RuntimeError(
-            "Integral helper did not restore its total without bridging downtime: "
+            "Built-in estimate did not restore its total without bridging downtime: "
             f"expected {saved['value']}, got {state.state}"
         )
     for _ in range(60):
@@ -288,7 +294,7 @@ async def exercise_restored(hass: HomeAssistant, saved: dict) -> None:
                 break
         await asyncio.sleep(1)
     else:
-        raise RuntimeError("Integral helper did not resume after restart")
+        raise RuntimeError("Built-in estimate did not resume after restart")
     if float(state.state) - saved["value"] > 0.02:
-        raise RuntimeError("Integral helper included HA downtime")
+        raise RuntimeError("Built-in estimate included HA downtime")
     _LOGGER.warning("QCELLS_ENERGY_RESTART_PASSED")
