@@ -13,9 +13,10 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfEnergy, UnitOfPower
+from homeassistant.const import EntityCategory, UnitOfEnergy, UnitOfPower
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_point_in_utc_time
@@ -35,7 +36,12 @@ from .const import (
 )
 from .demo_payload import parse_demo_payload
 from .energy import EnergyEstimate
-from .live_payload import is_new_live_message, parse_live_payload
+from .live_payload import (
+    is_new_live_message,
+    parse_gateway_counter,
+    parse_gateway_identity,
+    parse_live_payload,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,7 +57,7 @@ async def async_setup_entry(
         energy = LiveEnergy(hass, estimate, store)
         async_add_entities(
             [EnergySensor(energy, kind) for kind in ("total", "daily", "monthly")]
-            + [LivePowerSensor(entry, energy)]
+            + [LivePowerSensor(entry, energy), GatewayCounterSensor(energy)]
         )
     else:
         if not mqtt.mqtt_config_entry_enabled(hass):
@@ -131,6 +137,8 @@ class LiveEnergy:
         self.store = store
         self.entities = []
         self.cancel_rollover = None
+        self.counter = None
+        self.counter_delta = None
 
     @callback
     def changed(self) -> None:
@@ -194,6 +202,34 @@ class EnergySensor(SensorEntity):
         self.async_on_remove(lambda: self.energy.entities.remove(self))
 
 
+class GatewayCounterSensor(SensorEntity):
+    """Raw gateway `accum` value; unit and reset behavior are unverified."""
+
+    _attr_has_entity_name = True
+    _attr_entity_registry_enabled_default = False
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_unique_id = f"{LIVE_UNIQUE_ID}_counter_raw"
+    _attr_name = "Gateway energy counter (raw)"
+    _attr_device_info = DeviceInfo(identifiers={(DOMAIN, LIVE_UNIQUE_ID)})
+
+    def __init__(self, energy: LiveEnergy) -> None:
+        self.energy = energy
+
+    @property
+    def native_value(self) -> float | None:
+        return self.energy.counter
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"raw_delta": self.energy.counter_delta}
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.energy.entities.append(self)
+        self.async_on_remove(lambda: self.energy.entities.remove(self))
+
+
 class LivePowerSensor(SensorEntity):
     """Read-only power from a separate connection to the gateway MQTT broker."""
 
@@ -216,6 +252,7 @@ class LivePowerSensor(SensorEntity):
         self._port = entry.data["port"]
         self._cancel_expiry = None
         self._last_gateway_timestamp = None
+        self._identity = {}
 
     async def async_added_to_hass(self) -> None:
         """Start the separate read-only gateway MQTT connection."""
@@ -282,6 +319,10 @@ class LivePowerSensor(SensorEntity):
             _LOGGER.warning("Ignoring retained or out-of-order gateway telemetry")
             return
         self._last_gateway_timestamp = timestamp
+        text = payload.decode("utf-8")
+        if (counter := parse_gateway_counter(text)) is not None:
+            self._energy.counter, self._energy.counter_delta = counter
+        self._update_identity(parse_gateway_identity(text))
         self._energy.estimate.sample(power, timestamp, dt_util.utcnow(), LIVE_STALE_SECONDS)
         self._energy.changed()
         self._attr_native_value = power
@@ -296,6 +337,17 @@ class LivePowerSensor(SensorEntity):
             ),
         )
         self.async_write_ha_state()
+
+    def _update_identity(self, identity: dict[str, str]) -> None:
+        if not identity or identity == self._identity:
+            return
+        self._identity = identity
+        dr.async_get(self.hass).async_get_or_create(
+            config_entry_id=self._entry.entry_id,
+            identifiers={(DOMAIN, LIVE_UNIQUE_ID)},
+            manufacturer="Qcells",
+            **identity,
+        )
 
     def _mark_unavailable(self) -> None:
         self._cancel_timer()

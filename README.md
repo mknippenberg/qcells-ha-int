@@ -96,8 +96,9 @@ report cadence are not verified, so no per-inverter or inverter-array energy
 sensors are exposed. A prior 8-minute observation saw no report, so do not
 assume a short cadence. A nearby aggregate power reading was plausible but not
 simultaneous with the inverter report; this does not calibrate either field.
-The `ems/md/comp` `accum`/`delta` fields are also not exposed as energy sensors:
-their units and reset behavior are unknown. Compare simultaneous readings and
+The `ems/md/comp` `accum`/`delta` fields are only exposed as a disabled-by-default
+diagnostic **Gateway energy counter (raw)** sensor with no unit, because their
+units and reset behavior are unknown. Compare simultaneous readings and
 verify energy counter semantics before using values for long-term statistics.
 
 ## Estimated solar energy
@@ -177,3 +178,24 @@ Hardware checks are deliberately not configured in pull-request workflows.
 If added later, run them manually from a protected environment, use restricted
 Tailscale credentials, never expose home-network access or secrets to untrusted
 pull requests, and keep the normal test suite independent of the gateway.
+
+## Verifying the gateway counter and identity
+
+To learn what your gateway reports, run the read-only sampler from a host on the
+same network (requires `aiomqtt`). It prints key paths and types, numeric
+counter values and string lengths only, never string values:
+
+```sh
+python3 dev/sample_gateway.py GATEWAY_HOST 1883 300
+```
+
+Enable **Gateway energy counter (raw)** (Settings > Devices & services > Qcells
+> entities, shown under diagnostics) and compare its changes against the Qcells
+app and the estimated energy over several hours, including across midnight, to
+establish unit (Wh or kWh) and whether it resets. Until that is verified, keep
+the Energy dashboard on **Estimated solar energy**.
+
+When the gateway telemetry contains a serial number, model or firmware version
+under common key names (`sn`, `model`, `fw`, ...), the Qcells Gateway device is
+updated with them. If none are found, the device is unchanged. One gateway per
+Home Assistant instance is supported.

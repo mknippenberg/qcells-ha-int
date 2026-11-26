@@ -82,3 +82,27 @@ class LivePayloadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GatewayCounterTests(unittest.TestCase):
+    def test_reads_raw_counter_and_delta(self):
+        text = json.dumps({"data": {"accb": {"power": {"total": 1, "accum": 12.5, "delta": 0.25}}}})
+        self.assertEqual(module.parse_gateway_counter(text), (12.5, 0.25))
+
+    def test_counter_is_optional_and_validated(self):
+        for data in (
+            {},
+            {"data": {"accb": {"power": {"accum": -1}}}},
+            {"data": {"accb": {"power": {"accum": True}}}},
+            [],
+        ):
+            self.assertIsNone(module.parse_gateway_counter(json.dumps(data)))
+        self.assertIsNone(module.parse_gateway_counter("not json"))
+
+    def test_identity_is_best_effort_and_bounded(self):
+        text = json.dumps({"sn": "ABC123", "data": {"model": "GW-1", "fw": "x" * 100}})
+        self.assertEqual(
+            module.parse_gateway_identity(text), {"serial_number": "ABC123", "model": "GW-1"}
+        )
+        self.assertEqual(module.parse_gateway_identity(payload()), {})
+        self.assertEqual(module.parse_gateway_identity("[]"), {})
