@@ -3,4 +3,9 @@ homeassistant:
 logger:
   default: warning
 
+recorder:
+  exclude:
+    domains:
+      - sensor
+
 qcells_test_fixture:

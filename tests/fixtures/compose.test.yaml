@@ -1,6 +1,12 @@
 services:
   homeassistant:
     ports: !override []
+    environment:
+      QCELLS_GATEWAY_HOST: ${QCELLS_GATEWAY_HOST:-mqtt}
     volumes:
       - ./tests/fixtures/configuration.yaml:/config/configuration.yaml:ro
       - ./tests/fixtures/ha_test_component:/config/custom_components/qcells_test_fixture:ro
+
+  fixture:
+    volumes: !override
+      - ./tests/fixtures/publish.sh:/fixture/publish.sh:ro

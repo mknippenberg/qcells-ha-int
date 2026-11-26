@@ -1,5 +1,6 @@
 """Exercise the real HA config flow, MQTT sensors, expiry, and recovery."""
 
+import os
 import secrets
 import subprocess
 import time
@@ -35,9 +36,10 @@ def wait_for(marker, timeout):
 
 
 def main():
+    actual_gateway = os.environ.get("QCELLS_GATEWAY_HOST") not in (None, "", "mqtt")
     try:
         run("up", "-d", "--quiet-pull")
-        wait_for("QCELLS_SMOKE_READY", 180)
+        wait_for("QCELLS_SMOKE_READY", 240 if actual_gateway else 180)
         run("stop", "fixture")
         wait_for("QCELLS_SMOKE_STALE", 60)
         run("start", "fixture")
@@ -46,7 +48,11 @@ def main():
         wait_for("QCELLS_SMOKE_BROKER_STALE", 60)
         run("start", "mqtt")
         wait_for("QCELLS_SMOKE_PASSED", 80)
-        print("Home Assistant MQTT smoke test passed")
+        print(
+            "Home Assistant live gateway smoke test passed"
+            if actual_gateway
+            else "Home Assistant MQTT smoke test passed"
+        )
     finally:
         run("down", "--volumes", "--remove-orphans")
 
