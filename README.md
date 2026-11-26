@@ -4,8 +4,9 @@ This repository is an **experimental integration**. Its synthetic demo mode
 creates clearly labelled demo solar sensors. Its preliminary live mode connects
 directly to the configured gateway using a separate anonymous MQTT client and
 reads only its reported total power. It does not control a Qcells system.
-Gateway identity and energy counter semantics are not verified; live energy
-and per-inverter sensors are not exposed.
+Gateway identity and energy counter semantics are not verified. Live energy
+entities are estimates calculated from power, not gateway counters; no
+per-inverter sensors are exposed.
 
 ## Run locally
 
@@ -44,7 +45,7 @@ python3 tests/ha_smoke.py
 
 CI also runs Home Assistant smoke validation, Ruff and Hassfest. Tests use
 synthetic data and do not access the home network. The disposable HA smoke
-test also creates the native Integral helper, checks kWh metadata, accumulation,
+test checks the built-in estimates' kWh metadata, accumulation,
 outage recovery and restoration after an HA restart. HACS validation is
 temporarily commented out because its action requires a public repository;
 re-enable it when preparing for HACS publication. To verify the direct live
@@ -98,45 +99,43 @@ verify energy counter semantics before using values for long-term statistics.
 
 ## Estimated solar energy
 
-The live integration supplies power, not a verified energy counter. Use Home
-Assistant's native [Integral helper](https://www.home-assistant.io/integrations/integration/)
-to estimate cumulative production in kWh from that power:
+Live mode automatically creates **Estimated solar energy**, **Estimated solar
+energy today**, and **Estimated solar energy this month** on the Qcells Gateway
+device. No Integral or Utility Meter helper is required. The cumulative sensor
+is in kWh with device class `energy` and state class `total_increasing`; daily
+and monthly snapshots use `measurement` and reset at local midnight and the
+start of the local month.
 
-1. Make sure **Gateway reported solar power** is receiving live values in W.
-2. Go to **Settings > Devices & services > Helpers > Create helper > Integral**.
-3. Name it **Qcells estimated solar energy**, select **Gateway reported solar
-   power** as input, choose **Trapezoidal** for the method, **k (kilo)** for
-   the metric prefix and **hours** for integration time. Set precision to 3
-   or more decimal places. Leave max sub-interval unset or zero and save.
-4. Once readings arrive, check the helper in **Developer Tools > States**:
-   it should show kWh, device class `energy`, and state class `total`.
+To install an update, copy `custom_components/qcells` to Home Assistant's
+`custom_components/qcells` and restart HA. Keep the existing live Qcells
+configuration. In **Settings > Devices & services > Qcells**, check that all
+three estimates appear and that **Gateway reported solar power** still updates.
+In **Developer Tools > States**, check their kWh metadata and confirm that
+the total increases after two live readings. Compare its change over time with
+the Qcells app, allowing for sampling and rounding differences.
 
-Trapezoidal integration estimates between received samples; it does not
-integrate across an unavailable or unknown source interval. The helper
-restores its accumulated total after an HA restart, but cannot recover
-production while HA or the gateway is unavailable. The live sensor may remain
-available for up to 150 seconds after its last valid gateway timestamp; samples
-that are missing, delayed or rejected, and intervals at the edge of a gap, can
-make the estimate incomplete or inaccurate. It is not a measured meter or
-billing value.
+In **Settings > Dashboards > Energy**, add a **Solar production** source and
+select the integration's cumulative **Estimated solar energy**. View daily and
+monthly statistics in the Energy dashboard; statistics can take time to appear.
+Do not add both this sensor and an old helper as solar sources, or production
+will be counted twice.
 
-To see daily and monthly estimates in the
-[Energy dashboard](https://www.home-assistant.io/docs/energy/):
+The estimate uses trapezoidal integration between successive valid W readings
+less than 150 seconds apart. It does not bridge rejected readings, disconnects,
+stale intervals, HA restart or downtime. Totals are stored locally and resume
+after restart, but production during unknown intervals cannot be recovered.
+Gateway timestamps slightly ahead of HA are clamped to receipt time for the
+estimate. Estimate entities remain available with their last totals while
+power is unavailable.
+Calendar summaries use HA's configured time zone; the first day and month are
+partial. Measurements can be delayed or missing and power interpolation is
+approximate: this is not a measured meter or billing value. No past Qcells app
+history is imported. Removing the live integration deletes its stored estimates.
 
-1. Open **Settings > Dashboards > Energy**, add a **Solar production** source,
-   select **Qcells estimated solar energy**, and save.
-2. Open the **Energy** dashboard and use its date controls to select a day or
-   month. Statistics may take time to appear. The helper starts accumulating
-   only after setup; no Qcells app history is imported.
-
-Optional: to show current daily or monthly totals as separate entities, create
-two **Utility Meter** helpers under **Settings > Devices & services > Helpers**.
-For each, select **Qcells estimated solar energy** as the input, name it as an
-estimate, and choose the **Daily** or **Monthly** reset cycle. Leave tariffs
-empty, **Delta values**, **Net consumption**, and **Periodically resetting**
-off. These helpers are not needed for the Energy dashboard. Their first
-periods are partial, and they inherit the estimate's gaps and inaccuracies.
-See the [Utility Meter documentation](https://www.home-assistant.io/integrations/utility_meter/).
+If you previously created an Integral helper, it and any Utility Meter helpers
+remain separate and retain their own history. The new sensors start at zero;
+their history is not migrated. Replace the old source in the Energy dashboard
+if desired, then remove the old helpers only if you no longer need them.
 
 Data source redundancy and cloud access are future work.
 
@@ -148,8 +147,8 @@ directory, then restarting. Synthetic demo mode uses the configured Home
 Assistant MQTT integration and is intended for the included test broker.
 Preliminary live mode connects independently to the gateway host configured in
 the Qcells flow, without using or replacing Home Assistant's MQTT broker. It
-currently exposes only the gateway power reading; it remains experimental and
-is not production-ready.
+also exposes estimated energy calculated from that power; it remains
+experimental and is not production-ready.
 
 After publication, a public GitHub repository can also be added to HACS as a
 custom repository. Inclusion in the HACS default catalog is separate: it

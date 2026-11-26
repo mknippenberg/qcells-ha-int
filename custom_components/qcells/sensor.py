@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import aiomqtt
 from homeassistant.components import mqtt
@@ -18,6 +19,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -32,6 +34,7 @@ from .const import (
     STALE_SECONDS,
 )
 from .demo_payload import parse_demo_payload
+from .energy import EnergyEstimate
 from .live_payload import is_new_live_message, parse_live_payload
 
 _LOGGER = logging.getLogger(__name__)
@@ -42,7 +45,14 @@ async def async_setup_entry(
 ) -> None:
     """Add sensors for the selected telemetry source."""
     if entry.data.get("mode", "demo") == "live":
-        async_add_entities([LivePowerSensor(entry)])
+        store = Store(hass, 1, f"{DOMAIN}_energy_{entry.entry_id}")
+        saved = await store.async_load()
+        estimate = EnergyEstimate(ZoneInfo(hass.config.time_zone), dt_util.utcnow(), saved)
+        energy = LiveEnergy(hass, estimate, store)
+        async_add_entities(
+            [EnergySensor(energy, kind) for kind in ("total", "daily", "monthly")]
+            + [LivePowerSensor(entry, energy)]
+        )
     else:
         if not mqtt.mqtt_config_entry_enabled(hass):
             raise ConfigEntryNotReady("The Home Assistant MQTT integration is not configured.")
@@ -112,6 +122,80 @@ class DemoSensor(SensorEntity):
             self._cancel_expiry = None
 
 
+class LiveEnergy:
+    """Maintain and persist one gateway's shared energy estimates."""
+
+    def __init__(self, hass: HomeAssistant, estimate: EnergyEstimate, store: Store) -> None:
+        self.hass = hass
+        self.estimate = estimate
+        self.store = store
+        self.entities = []
+        self.cancel_rollover = None
+
+    @callback
+    def changed(self) -> None:
+        self.store.async_delay_save(self.estimate.snapshot, 1)
+        for entity in self.entities:
+            entity.async_write_ha_state()
+
+    @callback
+    def schedule_rollover(self) -> None:
+        now = dt_util.utcnow()
+        local = now.astimezone(self.estimate.timezone)
+        tomorrow = datetime.combine(
+            local.date() + timedelta(days=1), datetime.min.time(), self.estimate.timezone
+        )
+        self.cancel_rollover = async_track_point_in_utc_time(
+            self.hass, self.rollover, tomorrow.astimezone(timezone.utc)
+        )
+
+    @callback
+    def rollover(self, now: datetime) -> None:
+        self.cancel_rollover = None
+        if self.estimate.rollover(now):
+            self.changed()
+        self.schedule_rollover()
+
+    @callback
+    def stop(self) -> None:
+        if self.cancel_rollover is not None:
+            self.cancel_rollover()
+            self.cancel_rollover = None
+        self.estimate.disconnect()
+
+
+class EnergySensor(SensorEntity):
+    """An integration-owned estimate, not a gateway energy counter."""
+
+    _attr_has_entity_name = True
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+    _attr_suggested_display_precision = 3
+    _attr_device_info = DeviceInfo(identifiers={(DOMAIN, LIVE_UNIQUE_ID)}, name="Qcells Gateway")
+
+    def __init__(self, energy: LiveEnergy, kind: str) -> None:
+        self.energy = energy
+        self.kind = kind
+        self._attr_unique_id = f"{LIVE_UNIQUE_ID}_energy_{kind}"
+        self._attr_name = {
+            "total": "Estimated solar energy",
+            "daily": "Estimated solar energy today",
+            "monthly": "Estimated solar energy this month",
+        }[kind]
+        self._attr_state_class = (
+            SensorStateClass.TOTAL_INCREASING if kind == "total" else SensorStateClass.MEASUREMENT
+        )
+
+    @property
+    def native_value(self) -> float:
+        return getattr(self.energy.estimate, self.kind)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.energy.entities.append(self)
+        self.async_on_remove(lambda: self.energy.entities.remove(self))
+
+
 class LivePowerSensor(SensorEntity):
     """Read-only power from a separate connection to the gateway MQTT broker."""
 
@@ -127,8 +211,9 @@ class LivePowerSensor(SensorEntity):
         name="Qcells Gateway",
     )
 
-    def __init__(self, entry: ConfigEntry) -> None:
+    def __init__(self, entry: ConfigEntry, energy: LiveEnergy) -> None:
         self._entry = entry
+        self._energy = energy
         self._host = entry.data["host"]
         self._port = entry.data["port"]
         self._cancel_expiry = None
@@ -137,13 +222,23 @@ class LivePowerSensor(SensorEntity):
     async def async_added_to_hass(self) -> None:
         """Start the separate read-only gateway MQTT connection."""
         await super().async_added_to_hass()
+        self._energy.schedule_rollover()
         task = self._entry.async_create_background_task(
             self.hass,
             self._listen_to_gateway(),
             name=f"{DOMAIN}_{self.entity_id}_mqtt",
         )
+        self._task = task
         self.async_on_remove(task.cancel)
         self.async_on_remove(self._cancel_timer)
+        self.async_on_remove(self._energy.stop)
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Persist pending estimates before an integration reload."""
+        self._task.cancel()
+        self._energy.stop()
+        await self._energy.store.async_save(self._energy.estimate.snapshot())
+        await super().async_will_remove_from_hass()
 
     async def _listen_to_gateway(self) -> None:
         """Connect and subscribe without publishing or using HA's MQTT client."""
@@ -177,6 +272,7 @@ class LivePowerSensor(SensorEntity):
                 future_tolerance=LIVE_FUTURE_TOLERANCE_SECONDS,
             )
         except (UnicodeDecodeError, ValueError):
+            self._energy.estimate.disconnect()
             _LOGGER.warning("Ignoring invalid or stale gateway telemetry; verify gateway clock")
             return
         if not is_new_live_message(
@@ -184,9 +280,12 @@ class LivePowerSensor(SensorEntity):
             timestamp=timestamp,
             last_timestamp=self._last_gateway_timestamp,
         ):
+            self._energy.estimate.disconnect()
             _LOGGER.warning("Ignoring retained or out-of-order gateway telemetry")
             return
         self._last_gateway_timestamp = timestamp
+        self._energy.estimate.sample(power, timestamp, dt_util.utcnow(), LIVE_STALE_SECONDS)
+        self._energy.changed()
         self._attr_native_value = power
         self._attr_available = True
         self._cancel_timer()
@@ -202,6 +301,7 @@ class LivePowerSensor(SensorEntity):
 
     def _mark_unavailable(self) -> None:
         self._cancel_timer()
+        self._energy.estimate.disconnect()
         if self._attr_available:
             self._attr_available = False
             self.async_write_ha_state()
@@ -209,6 +309,7 @@ class LivePowerSensor(SensorEntity):
     @callback
     def _expire(self, _now) -> None:
         self._cancel_expiry = None
+        self._energy.estimate.disconnect()
         self._attr_available = False
         self.async_write_ha_state()
 
