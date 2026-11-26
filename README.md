@@ -8,6 +8,9 @@ Gateway identity and energy counter semantics are not verified. Live energy
 entities are estimates calculated from power, not gateway counters; no
 per-inverter sensors are exposed.
 
+For versioning, PR title conventions, and the manual release procedure, see
+[Versioning and releases](RELEASE.md).
+
 ## Run locally
 
 Requirements: Docker with Compose. The development stack uses Home Assistant
