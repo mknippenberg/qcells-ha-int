@@ -12,8 +12,9 @@ version shown in HA is not proof that those files came from a release.
 Use stable [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`,
 without a `v` in the manifest). While the integration is experimental and
 major version is zero, compatibility is not guaranteed: increment the minor
-version for breaking changes and the patch version for backward-compatible
-fixes or features. Before 1.0, document breaking changes prominently.
+version for breaking changes or backward-compatible features (`feat`), and
+the patch version for backward-compatible fixes (`fix`). Before 1.0, document
+breaking changes prominently.
 Starting with 1.0, increment major for breaking changes, minor for
 backward-compatible features, and patch for backward-compatible fixes.
 This project currently releases only stable versions, not prereleases or
