@@ -46,12 +46,22 @@ def main():
         wait_for("QCELLS_SMOKE_RECOVERED", 60)
         run("stop", "mqtt")
         wait_for("QCELLS_SMOKE_BROKER_STALE", 60)
+        if not actual_gateway:
+            time.sleep(15)
         run("start", "mqtt")
         wait_for("QCELLS_SMOKE_PASSED", 80)
+        if not actual_gateway:
+            run("stop", "fixture")
+            run("stop", "homeassistant")
+            time.sleep(15)
+            run("start", "homeassistant")
+            wait_for("QCELLS_ENERGY_RESTORED", 180)
+            run("start", "fixture")
+            wait_for("QCELLS_ENERGY_RESTART_PASSED", 80)
         print(
             "Home Assistant live gateway smoke test passed"
             if actual_gateway
-            else "Home Assistant MQTT smoke test passed"
+            else "Home Assistant MQTT and estimated energy smoke test passed"
         )
     finally:
         run("down", "--volumes", "--remove-orphans")
