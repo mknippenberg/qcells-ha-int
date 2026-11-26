@@ -120,17 +120,25 @@ monthly statistics in the Energy dashboard; statistics can take time to appear.
 Do not add both this sensor and an old helper as solar sources, or production
 will be counted twice.
 
+On first setup, all three estimates start at zero. The first valid power reading
+establishes a baseline; only the next continuous valid reading can add energy.
+The first daily and monthly summaries are therefore partial until their next
+respective rollover; later periods can also be incomplete if readings are
+missing. No earlier production is backfilled: the gateway's accumulator units
+and reset behavior have not been verified.
+
 The estimate uses trapezoidal integration between successive valid W readings
 less than 150 seconds apart. It does not bridge rejected readings, disconnects,
-stale intervals, HA restart or downtime. Totals are stored locally and resume
-after restart, but production during unknown intervals cannot be recovered.
+stale intervals, HA restart or downtime. Totals are stored locally and restored
+after restart, but estimating resumes only after two new continuous valid
+readings. Disconnected periods and other unknown intervals are omitted.
 Gateway timestamps slightly ahead of HA are clamped to receipt time for the
 estimate. Estimate entities remain available with their last totals while
 power is unavailable.
-Calendar summaries use HA's configured time zone; the first day and month are
-partial. Measurements can be delayed or missing and power interpolation is
-approximate: this is not a measured meter or billing value. No past Qcells app
-history is imported. Removing the live integration deletes its stored estimates.
+Calendar summaries use HA's configured time zone. Measurements can be delayed
+or missing and power interpolation is approximate: this is not a measured
+meter or billing value. No past Qcells app history is imported. Removing the
+live integration deletes its stored estimates.
 
 If you previously created an Integral helper, it and any Utility Meter helpers
 remain separate and retain their own history. The new sensors start at zero;
