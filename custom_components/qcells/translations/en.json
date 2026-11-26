@@ -2,12 +2,30 @@
   "config": {
     "step": {
       "user": {
-        "title": "Qcells demo only",
-        "description": "This creates synthetic demo sensors using the configured Home Assistant MQTT broker. It does not connect to your Qcells device."
+        "title": "Choose a telemetry source",
+        "description": "Synthetic demo mode uses Home Assistant's MQTT integration. Live mode connects directly to the gateway using a separate read-only MQTT client.",
+        "data": {
+          "mode": "Telemetry source"
+        }
+      },
+      "live": {
+        "title": "Connect to the Qcells gateway",
+        "description": "Enter the gateway host and MQTT port. This integration will subscribe to telemetry only; it will not publish commands or change the gateway.",
+        "data": {
+          "host": "Gateway host",
+          "port": "MQTT port"
+        },
+        "data_description": {
+          "host": "Hostname or IP address of the gateway. No username or password is used.",
+          "port": "MQTT TCP port on the gateway (default: 1883)."
+        }
       }
     },
     "abort": {
-      "already_configured": "The Qcells demo is already configured."
+      "already_configured": "This Qcells telemetry source is already configured."
+    },
+    "error": {
+      "mqtt_not_configured": "Configure the Home Assistant MQTT integration before adding synthetic demo mode."
     }
   }
 }
