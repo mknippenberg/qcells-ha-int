@@ -66,11 +66,11 @@ alone is not a release. Tag validation and the release workflow do not guard
 against someone bypassing them in GitHub or moving a tag concurrently, so
 repository permissions and tag protection remain important.
 
-## First personal-use release notes
+## First release notes
 
 Draft, to review and update against the exact release snapshot:
 
-> Personal-use, read-only local integration for the observed Q.HOME COMBINER
+> Read-only local integration for the observed Q.HOME COMBINER
 > MQTT interface. Includes gateway-reported solar power, estimated cumulative,
 > daily and monthly solar energy, a disabled diagnostic gateway energy counter,
 > and synthetic demo mode. Estimates omit unknown intervals and are not meter

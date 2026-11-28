@@ -1,6 +1,6 @@
 # Qcells Home Assistant integration
 
-This personal-use Home Assistant integration reads local, read-only telemetry
+This Home Assistant integration reads local, read-only telemetry
 from an observed Q.HOME COMBINER gateway. It exposes reported solar power,
 locally estimated energy, and a disabled-by-default diagnostic gateway counter.
 It does not control the system. Compatibility is limited to the observed API;
@@ -182,7 +182,7 @@ Data source redundancy and cloud access are future work.
 
 ## HACS
 
-For personal use, download the source archive of a chosen GitHub release and
+To install manually, download the source archive of a chosen GitHub release and
 copy its `custom_components/qcells` directory into Home Assistant's corresponding
 directory, then restart Home Assistant. Before the first release, a checkout
 can be copied instead, but its manifest version does not identify a released
