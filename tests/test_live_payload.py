@@ -80,10 +80,6 @@ class LivePayloadTests(unittest.TestCase):
         self.assertFalse(is_new_live_message(retained=False, timestamp=NOW - 1, last_timestamp=NOW))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class GatewayCounterTests(unittest.TestCase):
     def test_reads_raw_counter_and_delta(self):
         text = json.dumps({"data": {"accb": {"power": {"total": 1, "accum": 700, "delta": 23}}}})
@@ -99,9 +95,34 @@ class GatewayCounterTests(unittest.TestCase):
             self.assertIsNone(module.parse_gateway_counter(json.dumps(data)))
         self.assertIsNone(module.parse_gateway_counter("not json"))
 
+    def test_out_of_range_optional_counter_values_do_not_interrupt_power(self):
+        huge = 10**400
+        for accum, delta, expected in (
+            (huge, 1, None),
+            (1, huge, (1.0, None)),
+        ):
+            text = json.dumps(
+                {
+                    "timestamp": NOW - 1,
+                    "data": {"accb": {"power": {"total": 4200, "accum": accum, "delta": delta}}},
+                }
+            )
+            with self.subTest(accum=accum, delta=delta):
+                self.assertEqual(
+                    parse_live_payload(
+                        text, now=NOW, max_age=MAX_AGE, future_tolerance=FUTURE_TOLERANCE
+                    ),
+                    (4200.0, float(NOW - 1)),
+                )
+                self.assertEqual(module.parse_gateway_counter(text), expected)
+
     def test_identity_is_device_id_only(self):
         text = json.dumps({"deviceId": "ABC123", "version": "1.0.0", "data": {}})
         self.assertEqual(module.parse_gateway_identity(text), {"serial_number": "ABC123"})
         self.assertEqual(module.parse_gateway_identity(json.dumps({"deviceId": "x" * 100})), {})
         self.assertEqual(module.parse_gateway_identity(payload()), {})
         self.assertEqual(module.parse_gateway_identity("[]"), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

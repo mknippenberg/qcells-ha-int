@@ -10,11 +10,13 @@ version shown in HA is not proof that those files came from a release.
 ## Version policy
 
 Use stable [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`,
-without a `v` in the manifest). While the integration is experimental and
-major version is zero, compatibility is not guaranteed: increment the minor
-version for breaking changes or backward-compatible features (`feat`), and
+without a `v` in the manifest). While the major version is zero, compatibility
+is not guaranteed: increment the minor version for breaking changes or
+backward-compatible features (`feat`), and
 the patch version for backward-compatible fixes (`fix`). Before 1.0, document
 breaking changes prominently.
+Preserve existing configuration entries, entity identifiers and stored energy
+where possible; explain and test any necessary migration before release.
 Starting with 1.0, increment major for breaking changes, minor for
 backward-compatible features, and patch for backward-compatible fixes.
 This project currently releases only stable versions, not prereleases or
@@ -63,3 +65,19 @@ The release is a snapshot of the tagged files; a manifest version on main
 alone is not a release. Tag validation and the release workflow do not guard
 against someone bypassing them in GitHub or moving a tag concurrently, so
 repository permissions and tag protection remain important.
+
+## First personal-use release notes
+
+Draft, to review and update against the exact release snapshot:
+
+> Personal-use, read-only local integration for the observed Q.HOME COMBINER
+> MQTT interface. Includes gateway-reported solar power, estimated cumulative,
+> daily and monthly solar energy, a disabled diagnostic gateway energy counter,
+> and synthetic demo mode. Estimates omit unknown intervals and are not meter
+> readings. One combiner has been tested; its exact model and firmware are
+> unknown, and other Qcells devices and APIs are unverified. See the README for
+> manual installation, security and measurement limitations.
+
+Add any migration or breaking changes and link to the installation instructions.
+Check tags and releases before choosing `0.1.0` or another unused version;
+creating a tag and release is a separate decision from preparing the integration.
