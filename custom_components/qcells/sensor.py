@@ -203,14 +203,16 @@ class EnergySensor(SensorEntity):
 
 
 class GatewayCounterSensor(SensorEntity):
-    """Raw gateway `accum` value; unit and reset behavior are unverified."""
+    """Gateway `accum` in Wh; observed to match delta increments, reset timing unverified."""
 
     _attr_has_entity_name = True
     _attr_entity_registry_enabled_default = False
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_native_unit_of_measurement = UnitOfEnergy.WATT_HOUR
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
     _attr_unique_id = f"{LIVE_UNIQUE_ID}_counter_raw"
-    _attr_name = "Gateway energy counter (raw)"
+    _attr_name = "Gateway energy counter"
     _attr_device_info = DeviceInfo(identifiers={(DOMAIN, LIVE_UNIQUE_ID)})
 
     def __init__(self, energy: LiveEnergy) -> None:

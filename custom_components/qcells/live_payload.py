@@ -48,28 +48,25 @@ def _number(value) -> float | None:
 def parse_gateway_counter(payload: str) -> tuple[float, float | None] | None:
     """Return the gateway's raw `accum` and optional `delta`, if present.
 
-    Units and reset behavior are unverified, so values are returned unconverted.
+    Observed as cumulative Wh (`delta` is the per-report increment); reset timing is unverified.
     """
     try:
         data = json.loads(payload)["data"]["accb"]
-        for section in ("power", "energy"):
-            block = data.get(section)
-            if isinstance(block, dict) and (accum := _number(block.get("accum"))) is not None:
-                return accum, _number(block.get("delta"))
+        block = data["power"]
+        if isinstance(block, dict) and (accum := _number(block.get("accum"))) is not None:
+            return accum, _number(block.get("delta"))
     except (KeyError, TypeError, AttributeError, json.JSONDecodeError):
         pass
     return None
 
 
 IDENTITY_KEYS = {
-    "serial_number": ("sn", "serial", "serialNumber", "serial_number"),
-    "model": ("model", "deviceType", "device_type"),
-    "sw_version": ("fw", "firmware", "swVersion", "sw_version", "version"),
+    "serial_number": ("deviceId",),
 }
 
 
 def parse_gateway_identity(payload: str) -> dict[str, str]:
-    """Return identity fields found at the top level or in `data`; best effort."""
+    """Return the gateway `deviceId`; the payload carries no model or firmware fields."""
     try:
         root = json.loads(payload)
         scopes = [root, root["data"]]

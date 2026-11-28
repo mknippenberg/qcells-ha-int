@@ -86,8 +86,8 @@ if __name__ == "__main__":
 
 class GatewayCounterTests(unittest.TestCase):
     def test_reads_raw_counter_and_delta(self):
-        text = json.dumps({"data": {"accb": {"power": {"total": 1, "accum": 12.5, "delta": 0.25}}}})
-        self.assertEqual(module.parse_gateway_counter(text), (12.5, 0.25))
+        text = json.dumps({"data": {"accb": {"power": {"total": 1, "accum": 700, "delta": 23}}}})
+        self.assertEqual(module.parse_gateway_counter(text), (700.0, 23.0))
 
     def test_counter_is_optional_and_validated(self):
         for data in (
@@ -99,10 +99,9 @@ class GatewayCounterTests(unittest.TestCase):
             self.assertIsNone(module.parse_gateway_counter(json.dumps(data)))
         self.assertIsNone(module.parse_gateway_counter("not json"))
 
-    def test_identity_is_best_effort_and_bounded(self):
-        text = json.dumps({"sn": "ABC123", "data": {"model": "GW-1", "fw": "x" * 100}})
-        self.assertEqual(
-            module.parse_gateway_identity(text), {"serial_number": "ABC123", "model": "GW-1"}
-        )
+    def test_identity_is_device_id_only(self):
+        text = json.dumps({"deviceId": "ABC123", "version": "1.0.0", "data": {}})
+        self.assertEqual(module.parse_gateway_identity(text), {"serial_number": "ABC123"})
+        self.assertEqual(module.parse_gateway_identity(json.dumps({"deviceId": "x" * 100})), {})
         self.assertEqual(module.parse_gateway_identity(payload()), {})
         self.assertEqual(module.parse_gateway_identity("[]"), {})
