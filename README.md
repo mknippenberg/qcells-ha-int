@@ -96,8 +96,7 @@ report cadence are not verified, so no per-inverter or inverter-array energy
 sensors are exposed. A prior 8-minute observation saw no report, so do not
 assume a short cadence. A nearby aggregate power reading was plausible but not
 simultaneous with the inverter report; this does not calibrate either field.
-The `ems/md/comp` `accum`/`delta` fields are also not exposed as energy sensors:
-their units and reset behavior are unknown. Compare simultaneous readings and
+The `ems/md/comp` `accum`/`delta` fields are exposed only as a disabled-by-default diagnostic sensor (see below); their reset behavior is unverified. Compare simultaneous readings and
 verify energy counter semantics before using values for long-term statistics.
 
 ## Estimated solar energy
@@ -177,3 +176,27 @@ Hardware checks are deliberately not configured in pull-request workflows.
 If added later, run them manually from a protected environment, use restricted
 Tailscale credentials, never expose home-network access or secrets to untrusted
 pull requests, and keep the normal test suite independent of the gateway.
+
+## Gateway counter and identity (observed)
+
+A 5-minute read-only sample of a real gateway showed `ems/md/comp` carrying
+`data.accb.power.total` (W), `data.accb.power.accum` and `data.accb.power.delta`,
+plus top-level `deviceId`, `siteId`, `version` and `rev`. `delta` is about
+`total` x 60 s in Wh (e.g. 1.4 kW gave about 24), and `accum` grew by `delta`
+each report, so both are Wh. `accum` was small (hundreds of Wh), suggesting a
+daily counter, but its reset time is unverified. The payload has no model or
+firmware field; `version` is not treated as firmware.
+
+The disabled-by-default diagnostic **Gateway energy counter** (Wh, `energy`,
+`total_increasing`) exposes `accum`. The Qcells Gateway device gets `deviceId`
+as its serial number. Do not commit it. Keep the Energy dashboard on
+**Estimated solar energy** until you have compared the counter across midnight.
+One gateway per Home Assistant instance is supported.
+
+To re-run the read-only sampler (prints key paths, types, counter values and
+string lengths only, never string values), install the dev dependency first:
+
+```sh
+python3 -m pip install --group dev
+python3 dev/sample_gateway.py GATEWAY_HOST 1883 300
+```

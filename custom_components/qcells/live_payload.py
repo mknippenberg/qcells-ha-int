@@ -37,3 +37,50 @@ def parse_live_payload(
 def is_new_live_message(*, retained: bool, timestamp: float, last_timestamp: float | None) -> bool:
     """Reject retained messages and non-increasing event timestamps."""
     return not retained and (last_timestamp is None or timestamp > last_timestamp)
+
+
+def _number(value) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) and value >= 0 else None
+
+
+def parse_gateway_counter(payload: str) -> tuple[float, float | None] | None:
+    """Return the gateway's raw `accum` and optional `delta`, if present.
+
+    Observed as cumulative Wh (`delta` is the per-report increment); reset timing is unverified.
+    """
+    try:
+        data = json.loads(payload)["data"]["accb"]
+        block = data["power"]
+        if isinstance(block, dict) and (accum := _number(block.get("accum"))) is not None:
+            return accum, _number(block.get("delta"))
+    except (KeyError, TypeError, AttributeError, json.JSONDecodeError):
+        pass
+    return None
+
+
+IDENTITY_KEYS = {
+    "serial_number": ("deviceId",),
+}
+
+
+def parse_gateway_identity(payload: str) -> dict[str, str]:
+    """Return the gateway `deviceId`; the payload carries no model or firmware fields."""
+    try:
+        root = json.loads(payload)
+        scopes = [root, root["data"]]
+    except (KeyError, TypeError, json.JSONDecodeError):
+        return {}
+    found = {}
+    for field, keys in IDENTITY_KEYS.items():
+        for scope in scopes:
+            if not isinstance(scope, dict):
+                continue
+            value = next((scope[key] for key in keys if key in scope), None)
+            if isinstance(value, (str, int)) and not isinstance(value, bool):
+                text = str(value).strip()
+                if text.isprintable() and 0 < len(text) <= 64:
+                    found[field] = text
+                    break
+    return found

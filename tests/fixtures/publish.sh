@@ -12,7 +12,7 @@ while true; do
   fi
   timestamp="$(date +%s)"
   if ! mosquitto_pub -h mqtt -t ems/md/comp \
-    -m "{\"timestamp\":$timestamp,\"data\":{\"accb\":{\"power\":{\"total\":4200}}}}"; then
+    -m "{\"timestamp\":$timestamp,\"data\":{\"accb\":{\"power\":{\"total\":4200,\"accum\":1.5,\"delta\":0.01}}}}"; then
     echo "Synthetic gateway MQTT publication failed; retrying" >&2
   fi
   sleep 10
