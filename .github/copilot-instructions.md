@@ -71,4 +71,3 @@ ruff check .
 
 This repository includes:
 - `.cursorrules`: Configuration for Cursor editor
-- `CLAUDE.md`: Documentation for Claude AI assistant
