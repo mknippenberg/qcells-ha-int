@@ -1,3 +1,8 @@
+[![GitHub release](https://img.shields.io/github/v/release/mknippenberg/qcells-ha-int?display_name=tag)](https://github.com/mknippenberg/qcells-ha-int/releases/latest)
+[![Validate](https://github.com/mknippenberg/qcells-ha-int/actions/workflows/validate.yml/badge.svg)](https://github.com/mknippenberg/qcells-ha-int/actions/workflows/validate.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![HACS: Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mknippenberg&repository=qcells-ha-int&category=integration)
+
 # Qcells Home Assistant integration
 
 This Home Assistant integration reads local, read-only telemetry
@@ -180,30 +185,46 @@ if desired, then remove the old helpers only if you no longer need them.
 
 Data source redundancy and cloud access are future work.
 
-## HACS
+## Install with HACS or Marketplace
 
-To install manually, download the source archive of a chosen GitHub release and
-copy its `custom_components/qcells` directory into Home Assistant's corresponding
-directory, then restart Home Assistant. Before the first release, a checkout
-can be copied instead, but its manifest version does not identify a released
-snapshot. To update, replace the integration files with those from the chosen
-release and restart; keep the existing Qcells configuration and stored data.
-Synthetic demo mode uses the configured Home
-Assistant MQTT integration and is intended for the included test broker.
-Live mode connects independently to the gateway host configured in
-the Qcells flow, without using or replacing Home Assistant's MQTT broker. It
-also exposes estimated energy calculated from that power. Its compatibility
-and measurement limitations are described above.
+This integration is available as a public custom repository; it is not yet in
+the default HACS/Marketplace catalog. Install HACS on Home Assistant 2026.10 or
+earlier. On Home Assistant 2026.11 or later, use the built-in Marketplace
+under **Settings > Marketplace**.
 
-After publication, a public GitHub repository can also be added to HACS as a
-custom repository. Inclusion in the HACS default catalog is separate: it
-requires, among other things, passing HACS and Hassfest validation, a full
-GitHub release, a recognized open-source license, appropriate brand assets,
-and a submission to `hacs/default`. No catalog submission or release has been
-made. See the [integration requirements](https://hacs.xyz/docs/publish/integration/)
-and [default inclusion guide](https://hacs.xyz/docs/publish/include/).
-This repository is currently private; making it public is a separate decision
-and is required for the default HACS catalog.
+[![Open this repository in your Home Assistant Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mknippenberg&repository=qcells-ha-int&category=integration)
+
+Alternatively, add it manually:
+
+1. Open **Settings > Marketplace** on Home Assistant 2026.11 or later, or HACS
+   on an older release, and choose **Add from link** / **Custom repositories**.
+2. Enter `https://github.com/mknippenberg/qcells-ha-int` and select
+   **Integration** as the category.
+3. Select the latest release, install it, and restart Home Assistant if
+   Marketplace or HACS requests it.
+4. Open **Settings > Devices & services**, choose **Add integration**, and add
+   **Qcells**. Choose **Synthetic demo** for testing or
+   **Read-only gateway telemetry** for a real gateway.
+
+Custom-repository installation requires a GitHub connection in the Marketplace.
+Future releases appear in the normal Home Assistant update flow, so the
+repository does not need to be added again. Keep the existing Qcells
+configuration and stored data when updating.
+
+Synthetic demo mode uses the configured Home Assistant MQTT integration and is
+intended for the included test broker. Live mode connects independently to the
+gateway host configured in the Qcells flow, without using or replacing Home
+Assistant's MQTT broker. Its compatibility and measurement limitations are
+described above.
+
+For a manual installation, download a chosen GitHub release, copy its
+`custom_components/qcells` directory into Home Assistant's `custom_components`
+directory, and restart Home Assistant. Do not copy the repository root.
+
+Default-catalog inclusion is separate and will be submitted later. That process
+requires passing Marketplace/HACS validation and Hassfest, a full release,
+repository topics, and a submission to `hacs/default`. See the
+[catalog guide](https://contributors.home-assistant.io/marketplace/guides/catalog/).
 
 ## Optional hardware CI
 

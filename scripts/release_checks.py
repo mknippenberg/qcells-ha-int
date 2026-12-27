@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 MANIFEST = Path(__file__).resolve().parents[1] / "custom_components/qcells/manifest.json"
-VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+VERSION = re.compile(r"[1-9][0-9]{3}\.(?:0[1-9]|1[0-2])\.(?:0|[1-9][0-9]*)")
 TITLE = re.compile(
     r"(?:build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test|tests)"
     r"(?:\([^\s()]+\))?!?: \S[^\r\n]*"
@@ -17,7 +17,7 @@ def manifest_version(path=MANIFEST):
     with path.open(encoding="utf-8") as manifest:
         version = json.load(manifest)["version"]
     if not isinstance(version, str) or not VERSION.fullmatch(version):
-        raise ValueError("Manifest version must be a stable SemVer version (X.Y.Z).")
+        raise ValueError("Manifest version must use CalVer (YYYY.MM.PATCH), e.g. 2026.12.0.")
     return version
 
 
