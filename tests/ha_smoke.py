@@ -61,7 +61,7 @@ def main():
         print(
             "Home Assistant live gateway smoke test passed"
             if actual_gateway
-            else "Home Assistant MQTT and estimated energy smoke test passed"
+            else "Home Assistant MQTT and gateway energy smoke test passed"
         )
     finally:
         run("down", "--volumes", "--remove-orphans")

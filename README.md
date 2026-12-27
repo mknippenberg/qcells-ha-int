@@ -7,10 +7,11 @@
 
 This Home Assistant integration reads local, read-only telemetry
 from an observed Q.HOME COMBINER gateway. It exposes reported solar power,
-locally estimated energy, and a disabled-by-default diagnostic gateway counter.
-It does not control the system. Compatibility is limited to the observed API;
-the exact model and firmware have not been confirmed. A separate synthetic demo
-mode provides labelled test sensors.
+locally estimated energy, reset-normalized gateway energy, and a
+disabled-by-default raw diagnostic gateway counter. It does not control the
+system. Compatibility is limited to the observed API; the exact model and
+firmware have not been confirmed. A separate synthetic demo mode provides
+labelled test sensors.
 
 For versioning, PR title conventions, and the manual release procedure, see
 [Versioning and releases](RELEASE.md).
@@ -39,7 +40,8 @@ fields have not been identified as firmware versions.
 | --- | --- |
 | Gateway reported solar power | `ems/md/comp` → `data.accb.power.total`, in W. One comparison with the Qcells app was consistent; full calibration is unverified. |
 | Estimated solar energy, today, and this month | Locally calculated from power in kWh; estimates are not gateway meter readings and omit unknown intervals. |
-| Gateway energy counter | Disabled-by-default diagnostic `data.accb.power.accum`, observed as Wh, with `delta` in the `raw_delta` attribute. Reset behavior is unverified; do not use it as an Energy dashboard source. It retains its last value when the counter is missing or power becomes unavailable. |
+| Gateway solar energy, today, and this month | Calculated in kWh from successive `data.accb.power.accum` readings in Wh. Counter decreases are treated as generic resets and normalized so the total does not drop. Reset cadence is unverified. |
+| Gateway energy counter | Disabled-by-default diagnostic raw `data.accb.power.accum`, in Wh, with `delta` in the `raw_delta` attribute. It retains its last value when the counter is missing or power becomes unavailable. |
 | Gateway identity | Observed `deviceId` is added to the HA device as its serial number; it does not identify model or firmware. |
 | Demo power and energy | Synthetic values from the separate test broker, not real system measurements. |
 
@@ -84,8 +86,8 @@ python3 tests/ha_smoke.py
 
 CI also runs Home Assistant smoke validation, Ruff and Hassfest. Tests use
 synthetic data and do not access the home network. The disposable HA smoke
-test checks the built-in estimates' kWh metadata, accumulation,
-outage recovery and restoration after an HA restart. HACS validation is
+test checks the estimated and accumulator-based energy metadata, accumulation,
+reset handling, outage recovery and restoration after an HA restart. HACS validation is
 temporarily commented out because its action requires a public repository;
 re-enable it when preparing for HACS publication. To verify the direct live
 path against a gateway from an isolated disposable HA instance, run this from a
@@ -132,8 +134,10 @@ report cadence are not verified, so no per-inverter or inverter-array energy
 sensors are exposed. A prior 8-minute observation saw no report, so do not
 assume a short cadence. A nearby aggregate power reading was plausible but not
 simultaneous with the inverter report; this does not calibrate either field.
-The `ems/md/comp` `accum`/`delta` fields are exposed only as a disabled-by-default diagnostic sensor (see below); their reset behavior is unverified. Compare simultaneous readings and
-verify energy counter semantics before using values for long-term statistics.
+The `ems/md/comp` `accum`/`delta` fields are used by the gateway energy sensors
+described below, while the raw counter remains a disabled-by-default diagnostic
+sensor. The reset cadence remains unverified. Compare simultaneous readings
+with the Qcells app and other trusted data before relying on production values.
 
 ## Estimated solar energy
 
@@ -147,7 +151,8 @@ the start of the local month.
 To install an update, copy `custom_components/qcells` to Home Assistant's
 `custom_components/qcells` and restart HA. Keep the existing live Qcells
 configuration. In **Settings > Devices & services > Qcells**, check that all
-three estimates appear and that **Gateway reported solar power** still updates.
+three estimates and the three gateway energy entities appear, and that
+**Gateway reported solar power** still updates.
 In **Developer Tools > States**, check their kWh metadata and confirm that
 the total increases after two live readings. Compare its change over time with
 the Qcells app, allowing for sampling and rounding differences.
@@ -162,8 +167,9 @@ On first setup, all three estimates start at zero. The first valid power reading
 establishes a baseline; only the next continuous valid reading can add energy.
 The first daily and monthly summaries are therefore partial until their next
 respective rollover; later periods can also be incomplete if readings are
-missing. No earlier production is backfilled: the gateway's accumulator units
-and reset behavior have not been verified.
+missing. No earlier production is backfilled because the integration has no
+continuous power samples before setup. Gateway counter-derived energy is
+described separately below.
 
 The estimate uses trapezoidal integration between successive valid W readings
 less than 150 seconds apart. It does not bridge rejected readings, disconnects,
@@ -184,6 +190,45 @@ their history is not migrated. Replace the old source in the Energy dashboard
 if desired, then remove the old helpers only if you no longer need them.
 
 Data source redundancy and cloud access are future work.
+
+## Gateway accumulator solar energy
+
+Live mode also creates **Gateway solar energy**, **Gateway solar energy
+today**, and **Gateway solar energy this month**. These entities use the
+gateway's `data.accb.power.accum` value, convert its observed Wh units to kWh,
+and normalize counter decreases so a reset does not reduce the lifetime total.
+All three have device class `energy`, state class `total_increasing`, and are
+grouped on the Qcells Gateway device.
+
+The first valid `accum` reading establishes a baseline; it does not add previous
+production. On each later valid report, the difference between the current and
+previous counter is added. If the counter decreased, the new post-reset value
+is treated as production since the reset. The last counter and normalized
+totals are persisted, so reloads and Home Assistant restarts continue from the
+stored anchor. If `accum` is absent from a message, valid power telemetry still
+updates the estimated sensors, while the gateway energy entities retain their
+last values.
+
+Daily and monthly gateway entities reset at Home Assistant's configured local
+calendar boundaries. Each accepted increment is assigned to the local day and
+month of the report that carried it. A one-minute report crossing a boundary can
+therefore assign the complete increment to the next period. If the gateway
+resets while Home Assistant is offline, production before that reset cannot be
+reconstructed from the post-reset counter. The gateway counter's reset cadence
+has not yet been verified, so no midnight, daily, or other fixed reset is
+assumed.
+
+The reported `delta` field remains available on the raw diagnostic counter as
+`raw_delta`. It is not added again when `accum` is present, because the
+observation showed that `accum` already grows by `delta`.
+
+In **Settings > Dashboards > Energy**, select **Gateway solar energy** when the
+gateway counter is the preferred production source, or keep the existing
+**Estimated solar energy** source. Do not select both as solar production:
+they describe the same production in different ways and would double-count it.
+Existing estimated entity IDs and statistics are preserved; installations that
+already use them are not migrated automatically. The three gateway energy
+entities start at zero at first observation and do not backfill history.
 
 ## Install with HACS or Marketplace
 
@@ -245,9 +290,10 @@ firmware field; `version` is not treated as firmware.
 
 The disabled-by-default diagnostic **Gateway energy counter** (Wh, `energy`,
 `total_increasing`) exposes `accum`. The Qcells Gateway device gets `deviceId`
-as its serial number. Do not commit it. Keep the Energy dashboard on
-**Estimated solar energy** until you have compared the counter across midnight.
-One gateway per Home Assistant instance is supported.
+as its serial number. Do not commit it. The reset-normalized **Gateway solar
+energy** entities are separate from this raw diagnostic. Choose either gateway
+energy or estimated energy as the Energy Dashboard source after comparing them,
+but do not select both. One gateway per Home Assistant instance is supported.
 
 To re-run the read-only sampler (prints key paths, types, counter values and
 string lengths only, never string values), install the dev dependency first:

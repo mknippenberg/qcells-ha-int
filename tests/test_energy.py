@@ -10,6 +10,7 @@ path = Path(__file__).parents[1] / "custom_components/qcells/energy.py"
 spec = importlib.util.spec_from_file_location("energy", path)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+AccumulatedEnergy = module.AccumulatedEnergy
 EnergyEstimate = module.EnergyEstimate
 UTC = timezone.utc
 ZONE = ZoneInfo("America/Chicago")
@@ -103,6 +104,62 @@ class EnergyTests(unittest.TestCase):
         saved["total"] = float("nan")
         with self.assertRaises(ValueError):
             EnergyEstimate(ZONE, now, saved)
+
+
+class AccumulatedEnergyTests(unittest.TestCase):
+    def test_baseline_growth_and_reset_are_normalized(self):
+        now = datetime(2026, 5, 1, 12, tzinfo=UTC)
+        energy = AccumulatedEnergy(ZONE, now)
+        self.assertFalse(energy.available)
+        energy.sample(700, now)
+        self.assertTrue(energy.available)
+        self.assertEqual(energy.total, 0)
+        energy.sample(723, now + timedelta(minutes=1))
+        self.assertAlmostEqual(energy.total, 0.023)
+        energy.sample(5, now + timedelta(minutes=2))
+        self.assertAlmostEqual(energy.total, 0.028)
+        self.assertAlmostEqual(energy.daily, 0.028)
+        self.assertAlmostEqual(energy.monthly, 0.028)
+        energy.sample(5, now + timedelta(minutes=3))
+        self.assertAlmostEqual(energy.total, 0.028)
+
+    def test_rollover_assigns_increment_to_current_local_period(self):
+        before = datetime(2026, 5, 1, 4, 59, 30, tzinfo=UTC)
+        after = before + timedelta(seconds=60)
+        energy = AccumulatedEnergy(ZONE, before)
+        energy.sample(1000, before)
+        energy.sample(1010, after)
+        self.assertAlmostEqual(energy.total, 0.01)
+        self.assertAlmostEqual(energy.daily, 0.01)
+        self.assertAlmostEqual(energy.monthly, 0.01)
+
+        next_month = datetime(2026, 6, 1, 5, 0, tzinfo=UTC)
+        energy.sample(2000, next_month)
+        self.assertAlmostEqual(energy.total, 1.0)
+        self.assertAlmostEqual(energy.daily, 0.99)
+        self.assertAlmostEqual(energy.monthly, 0.99)
+
+    def test_restore_continues_from_persisted_counter_anchor(self):
+        now = datetime(2026, 5, 1, 12, tzinfo=UTC)
+        energy = AccumulatedEnergy(ZONE, now)
+        energy.sample(700, now)
+        energy.sample(750, now + timedelta(minutes=1))
+        restored = AccumulatedEnergy(ZONE, now + timedelta(hours=1), energy.snapshot())
+        restored.sample(780, now + timedelta(hours=1))
+        self.assertAlmostEqual(restored.total, 0.08)
+        restored.sample(10, now + timedelta(hours=1, minutes=1))
+        self.assertAlmostEqual(restored.total, 0.09)
+
+    def test_rejects_bad_stored_and_live_values(self):
+        now = datetime.now(UTC)
+        saved = AccumulatedEnergy(ZONE, now).snapshot()
+        saved["last_counter_wh"] = True
+        with self.assertRaises(ValueError):
+            AccumulatedEnergy(ZONE, now, saved)
+        energy = AccumulatedEnergy(ZONE, now)
+        for invalid in (True, -1, float("nan"), float("inf"), 10**400, "1"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                energy.sample(invalid, now)
 
 
 if __name__ == "__main__":

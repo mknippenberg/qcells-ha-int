@@ -2,6 +2,7 @@
 set -eu
 
 energy_wh=0
+gateway_energy_wh=0
 while true; do
   # 360 W for 10 seconds represents 1 Wh of synthetic production.
   energy_wh=$((energy_wh + 1))
@@ -11,8 +12,9 @@ while true; do
     echo "Demo MQTT publication failed; retrying" >&2
   fi
   timestamp="$(date +%s)"
+  gateway_energy_wh=$((gateway_energy_wh + 12))
   if ! mosquitto_pub -h mqtt -t ems/md/comp \
-    -m "{\"timestamp\":$timestamp,\"data\":{\"accb\":{\"power\":{\"total\":4200,\"accum\":1.5,\"delta\":0.01}}}}"; then
+    -m "{\"timestamp\":$timestamp,\"data\":{\"accb\":{\"power\":{\"total\":4200,\"accum\":$gateway_energy_wh,\"delta\":12}}}}"; then
     echo "Synthetic gateway MQTT publication failed; retrying" >&2
   fi
   sleep 10
