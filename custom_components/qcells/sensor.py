@@ -13,7 +13,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory, UnitOfEnergy, UnitOfPower
+from homeassistant.const import UnitOfEnergy, UnitOfPower
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
@@ -35,7 +35,7 @@ from .const import (
     STALE_SECONDS,
 )
 from .demo_payload import parse_demo_payload
-from .energy import AccumulatedEnergy, EnergyEstimate
+from .energy import EnergyEstimate
 from .live_payload import (
     is_new_live_message,
     parse_gateway_counter,
@@ -54,15 +54,9 @@ async def async_setup_entry(
         store = Store(hass, 1, f"{DOMAIN}_energy_{entry.entry_id}")
         saved = await store.async_load()
         estimate = EnergyEstimate(ZoneInfo(hass.config.time_zone), dt_util.utcnow(), saved)
-        accumulator = AccumulatedEnergy(
-            ZoneInfo(hass.config.time_zone),
-            dt_util.utcnow(),
-            saved.get("accumulator") if saved is not None else None,
-        )
-        energy = LiveEnergy(hass, estimate, accumulator, store)
+        energy = LiveEnergy(hass, estimate, store)
         async_add_entities(
             [EnergySensor(energy, kind) for kind in ("total", "daily", "monthly")]
-            + [GatewayEnergySensor(energy, kind) for kind in ("total", "daily", "monthly")]
             + [LivePowerSensor(entry, energy), GatewayCounterSensor(energy)]
         )
     else:
@@ -137,16 +131,9 @@ class DemoSensor(SensorEntity):
 class LiveEnergy:
     """Maintain and persist one gateway's shared energy estimates."""
 
-    def __init__(
-        self,
-        hass: HomeAssistant,
-        estimate: EnergyEstimate,
-        accumulator: AccumulatedEnergy,
-        store: Store,
-    ) -> None:
+    def __init__(self, hass: HomeAssistant, estimate: EnergyEstimate, store: Store) -> None:
         self.hass = hass
         self.estimate = estimate
-        self.accumulator = accumulator
         self.store = store
         self.entities = []
         self.cancel_rollover = None
@@ -154,14 +141,8 @@ class LiveEnergy:
         self.counter_delta = None
 
     @callback
-    def snapshot(self) -> dict:
-        saved = self.estimate.snapshot()
-        saved["accumulator"] = self.accumulator.snapshot()
-        return saved
-
-    @callback
     def changed(self) -> None:
-        self.store.async_delay_save(self.snapshot, 1)
+        self.store.async_delay_save(self.estimate.snapshot, 1)
         for entity in self.entities:
             entity.async_write_ha_state()
 
@@ -179,9 +160,7 @@ class LiveEnergy:
     @callback
     def rollover(self, now: datetime) -> None:
         self.cancel_rollover = None
-        estimate_changed = self.estimate.rollover(now)
-        accumulator_changed = self.accumulator.rollover(now)
-        if estimate_changed or accumulator_changed:
+        if self.estimate.rollover(now):
             self.changed()
         self.schedule_rollover()
 
@@ -224,16 +203,14 @@ class EnergySensor(SensorEntity):
 
 
 class GatewayCounterSensor(SensorEntity):
-    """Gateway `accum` in Wh; observed to match delta increments, reset timing unverified."""
+    """Gateway-reported solar energy counter in Wh."""
 
     _attr_has_entity_name = True
-    _attr_entity_registry_enabled_default = False
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_device_class = SensorDeviceClass.ENERGY
     _attr_native_unit_of_measurement = UnitOfEnergy.WATT_HOUR
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
     _attr_unique_id = f"{LIVE_UNIQUE_ID}_counter_raw"
-    _attr_name = "Gateway energy counter"
+    _attr_name = "Gateway solar energy"
     _attr_device_info = DeviceInfo(identifiers={(DOMAIN, LIVE_UNIQUE_ID)})
 
     def __init__(self, energy: LiveEnergy) -> None:
@@ -244,42 +221,12 @@ class GatewayCounterSensor(SensorEntity):
         return self.energy.counter
 
     @property
+    def available(self) -> bool:
+        return self.energy.counter is not None
+
+    @property
     def extra_state_attributes(self) -> dict:
         return {"raw_delta": self.energy.counter_delta}
-
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
-        self.energy.entities.append(self)
-        self.async_on_remove(lambda: self.energy.entities.remove(self))
-
-
-class GatewayEnergySensor(SensorEntity):
-    """Reset-normalized solar energy from the gateway accumulator."""
-
-    _attr_has_entity_name = True
-    _attr_device_class = SensorDeviceClass.ENERGY
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
-    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
-    _attr_suggested_display_precision = 3
-    _attr_device_info = DeviceInfo(identifiers={(DOMAIN, LIVE_UNIQUE_ID)})
-
-    def __init__(self, energy: LiveEnergy, kind: str) -> None:
-        self.energy = energy
-        self.kind = kind
-        self._attr_unique_id = f"{LIVE_UNIQUE_ID}_gateway_energy_{kind}"
-        self._attr_name = {
-            "total": "Gateway solar energy",
-            "daily": "Gateway solar energy today",
-            "monthly": "Gateway solar energy this month",
-        }[kind]
-
-    @property
-    def available(self) -> bool:
-        return self.energy.accumulator.available
-
-    @property
-    def native_value(self) -> float:
-        return getattr(self.energy.accumulator, self.kind)
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -329,7 +276,7 @@ class LivePowerSensor(SensorEntity):
         """Persist pending estimates before an integration reload."""
         self._task.cancel()
         self._energy.stop()
-        await self._energy.store.async_save(self._energy.snapshot())
+        await self._energy.store.async_save(self._energy.estimate.snapshot())
         await super().async_will_remove_from_hass()
 
     async def _listen_to_gateway(self) -> None:
@@ -381,7 +328,6 @@ class LivePowerSensor(SensorEntity):
         if (counter := parse_gateway_counter(text)) is not None:
             self._energy.counter = counter.accum_wh
             self._energy.counter_delta = counter.delta_wh
-            self._energy.accumulator.sample(counter.accum_wh, now)
         self._update_identity(parse_gateway_identity(text))
         self._energy.estimate.sample(power, timestamp, now, LIVE_STALE_SECONDS)
         self._energy.changed()
