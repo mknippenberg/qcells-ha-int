@@ -3,25 +3,25 @@
 The integration's sole version source is `custom_components/qcells/manifest.json`.
 Home Assistant reads this value from the installed files; it is not derived
 from Git tags. A manually copied checkout or an unreleased `main` build can
-therefore display `0.1.0` even when its code differs from the `v0.1.0`
-release. Restart Home Assistant after replacing the integration files. A
-version shown in HA is not proof that those files came from a release.
+therefore display the release version even when its code differs from the
+published release. Restart Home Assistant after replacing the integration
+files. A version shown in HA is not proof that those files came from a release.
 
 ## Version policy
 
-Use stable [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`,
-without a `v` in the manifest). While the major version is zero, compatibility
-is not guaranteed: increment the minor version for breaking changes or
-backward-compatible features (`feat`), and
-the patch version for backward-compatible fixes (`fix`). Before 1.0, document
-breaking changes prominently.
-Preserve existing configuration entries, entity identifiers and stored energy
-where possible; explain and test any necessary migration before release.
-Starting with 1.0, increment major for breaking changes, minor for
-backward-compatible features, and patch for backward-compatible fixes.
-This project currently releases only stable versions, not prereleases or
-build metadata. Choose the next version deliberately; CI does not calculate
-or bump it. Do not bump on every PR.
+Use Home Assistant-style monthly Calendar Versioning: `YYYY.MM.PATCH`, with a
+zero-padded month and a zero-based patch counter. The first release in December
+2026 is `2026.12.0`; a second release in that month is `2026.12.1`, and a first
+release in January 2027 is `2027.01.0`. The manifest omits the `v` prefix; Git
+tags include it, for example `v2026.12.0`.
+
+This format communicates the release month without pretending to classify
+compatibility. Preserve existing configuration entries, entity identifiers and
+stored energy where possible; mark breaking changes prominently in PR and
+release notes, and explain and test any migration before release. This project
+currently releases only stable versions, not prereleases or build metadata.
+Choose the next version deliberately; CI validates the format but does not
+calculate or bump it. Do not bump on every PR.
 
 Use squash merges and make the PR title the squash commit subject:
 `type(scope)!: Description`, where scope and `!` are optional. Examples:
@@ -43,10 +43,11 @@ tag pushes or releases created outside this workflow.
 
 1. Decide the next version from the changes since the last release. Merge a
    PR updating only the manifest version as appropriate, and ensure the
-   resulting `main` commit has passed validation. For the first release,
-   `0.1.0` may be used if that is the intended release version.
+   resulting `main` commit has passed validation. For the first release, use
+   `2026.12.0`.
 2. On the exact validated current `main` commit, create and push the matching
-   tag, e.g. `git tag v0.1.0 <main-commit>` then `git push origin v0.1.0`.
+   tag, e.g. `git tag v2026.12.0 <main-commit>` then
+   `git push origin v2026.12.0`.
    Tag validation also runs on all tag pushes. Resolve any failure before
    proceeding; do not move a tag already in use.
 3. Run **Actions > Release** on `main` with that existing tag as input. The
@@ -58,7 +59,8 @@ tag pushes or releases created outside this workflow.
    comparing with the previous release when available; the first release
    covers the available history. Review the generated notes and add clear
    breaking-change and migration details if needed, without changing the
-   release's tag or version. PR titles are not an automatic SemVer calculator.
+   release's tag or version. PR titles do not calculate the next CalVer value
+   automatically.
 
 The workflow refuses a missing or mismatched tag and does not create one.
 The release is a snapshot of the tagged files; a manifest version on main
@@ -79,5 +81,6 @@ Draft, to review and update against the exact release snapshot:
 > manual installation, security and measurement limitations.
 
 Add any migration or breaking changes and link to the installation instructions.
-Check tags and releases before choosing `0.1.0` or another unused version;
-creating a tag and release is a separate decision from preparing the integration.
+Check tags and releases before choosing `2026.12.0` or another unused version;
+creating a tag and release is a separate decision from preparing the
+integration.
