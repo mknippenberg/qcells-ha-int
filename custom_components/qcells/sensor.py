@@ -13,7 +13,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory, UnitOfEnergy, UnitOfPower
+from homeassistant.const import UnitOfEnergy, UnitOfPower
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
@@ -56,7 +56,7 @@ async def async_setup_entry(
         estimate = EnergyEstimate(ZoneInfo(hass.config.time_zone), dt_util.utcnow(), saved)
         energy = LiveEnergy(hass, estimate, store)
         async_add_entities(
-            [EnergySensor(energy, kind) for kind in ("total", "daily", "monthly")]
+            [EnergySensor(energy, kind) for kind in ("total", "daily", "monthly", "yearly")]
             + [LivePowerSensor(entry, energy), GatewayCounterSensor(energy)]
         )
     else:
@@ -187,9 +187,10 @@ class EnergySensor(SensorEntity):
         self.kind = kind
         self._attr_unique_id = f"{LIVE_UNIQUE_ID}_energy_{kind}"
         self._attr_name = {
-            "total": "Estimated solar energy",
+            "total": "Estimated solar energy since setup",
             "daily": "Estimated solar energy today",
             "monthly": "Estimated solar energy this month",
+            "yearly": "Estimated solar energy this year",
         }[kind]
 
     @property
@@ -203,16 +204,14 @@ class EnergySensor(SensorEntity):
 
 
 class GatewayCounterSensor(SensorEntity):
-    """Gateway `accum` in Wh; observed to match delta increments, reset timing unverified."""
+    """Gateway-reported solar energy counter in Wh."""
 
     _attr_has_entity_name = True
-    _attr_entity_registry_enabled_default = False
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_device_class = SensorDeviceClass.ENERGY
     _attr_native_unit_of_measurement = UnitOfEnergy.WATT_HOUR
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
     _attr_unique_id = f"{LIVE_UNIQUE_ID}_counter_raw"
-    _attr_name = "Gateway energy counter"
+    _attr_name = "Gateway solar energy"
     _attr_device_info = DeviceInfo(identifiers={(DOMAIN, LIVE_UNIQUE_ID)})
 
     def __init__(self, energy: LiveEnergy) -> None:
@@ -221,6 +220,10 @@ class GatewayCounterSensor(SensorEntity):
     @property
     def native_value(self) -> float | None:
         return self.energy.counter
+
+    @property
+    def available(self) -> bool:
+        return self.energy.counter is not None
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -301,10 +304,11 @@ class LivePowerSensor(SensorEntity):
                 await asyncio.sleep(LIVE_RECONNECT_SECONDS)
 
     def _message_received(self, payload: bytes, retained: bool) -> None:
+        now = dt_util.utcnow()
         try:
             power, timestamp = parse_live_payload(
                 payload.decode("utf-8"),
-                now=dt_util.utcnow().timestamp(),
+                now=now.timestamp(),
                 max_age=LIVE_STALE_SECONDS,
                 future_tolerance=LIVE_FUTURE_TOLERANCE_SECONDS,
             )
@@ -323,9 +327,10 @@ class LivePowerSensor(SensorEntity):
         self._last_gateway_timestamp = timestamp
         text = payload.decode("utf-8")
         if (counter := parse_gateway_counter(text)) is not None:
-            self._energy.counter, self._energy.counter_delta = counter
+            self._energy.counter = counter.accum_wh
+            self._energy.counter_delta = counter.delta_wh
         self._update_identity(parse_gateway_identity(text))
-        self._energy.estimate.sample(power, timestamp, dt_util.utcnow(), LIVE_STALE_SECONDS)
+        self._energy.estimate.sample(power, timestamp, now, LIVE_STALE_SECONDS)
         self._energy.changed()
         self._attr_native_value = power
         self._attr_available = True

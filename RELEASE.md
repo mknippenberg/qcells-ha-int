@@ -74,11 +74,14 @@ Draft, to review and update against the exact release snapshot:
 
 > Read-only local integration for the observed Q.HOME COMBINER
 > MQTT interface. Includes gateway-reported solar power, estimated cumulative,
-> daily and monthly solar energy, a disabled diagnostic gateway energy counter,
-> and synthetic demo mode. Estimates omit unknown intervals and are not meter
-> readings. One combiner has been tested; its exact model and firmware are
-> unknown, and other Qcells devices and APIs are unverified. See the README for
-> manual installation, security and measurement limitations.
+> daily, monthly, and yearly solar energy, a direct gateway solar energy meter,
+> and synthetic demo mode. The total, month, and year estimates can be partial
+> because they only cover production observed since integration setup. Estimates
+> omit unknown intervals and are not meter readings. The gateway counter reset
+> cadence and any gateway-provided month/year equivalents
+> are unverified. One combiner has been tested; its exact model and firmware
+> are unknown, and other Qcells devices and APIs are unverified. See the README
+> for manual installation, security and measurement limitations.
 
 Add any migration or breaking changes and link to the installation instructions.
 Check tags and releases before choosing `2026.12.0` or another unused version;

@@ -138,29 +138,46 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             estimate = registry.async_get_entity_id("sensor", "qcells", "qcells_live_energy_total")
             daily = registry.async_get_entity_id("sensor", "qcells", "qcells_live_energy_daily")
             monthly = registry.async_get_entity_id("sensor", "qcells", "qcells_live_energy_monthly")
-            if not all((estimate, daily, monthly)):
+            yearly = registry.async_get_entity_id("sensor", "qcells", "qcells_live_energy_yearly")
+            if not all((estimate, daily, monthly, yearly)):
                 raise RuntimeError("Built-in energy estimates were not registered")
             counter = registry.async_get_entity_id("sensor", "qcells", "qcells_live_counter_raw")
-            if counter is None or registry.async_get(counter).disabled_by is None:
-                raise RuntimeError("Gateway counter is not registered as disabled by default")
-            for entity_id in (estimate, daily, monthly):
+            if counter is None or registry.async_get(counter).disabled_by is not None:
+                raise RuntimeError("Gateway counter is not registered as enabled by default")
+            for entity_id in (
+                estimate,
+                daily,
+                monthly,
+                yearly,
+            ):
                 state = hass.states.get(entity_id)
                 assert state.attributes["device_class"] == "energy"
                 assert state.attributes["state_class"] == "total_increasing"
                 assert state.attributes["unit_of_measurement"] == "kWh"
+            counter_state = hass.states.get(counter)
+            assert counter_state.attributes["device_class"] == "energy"
+            assert counter_state.attributes["state_class"] == "total_increasing"
+            assert counter_state.attributes["unit_of_measurement"] == "Wh"
 
             # Exercise the HA-backed rollover callback with a synthetic local month boundary.
             before = datetime(2026, 5, 1, 4, 59, 30, tzinfo=timezone.utc)
             after = before + timedelta(seconds=60)
-            model = EnergyEstimate(ZoneInfo("America/Chicago"), before)
+            zone = ZoneInfo("America/Chicago")
+            model = EnergyEstimate(zone, before)
             model.sample(1000, before.timestamp(), before, 150)
-            rollover = LiveEnergy(hass, model, Store(hass, 1, "qcells_rollover_smoke"))
+            rollover = LiveEnergy(
+                hass,
+                model,
+                Store(hass, 1, "qcells_rollover_smoke"),
+            )
             rollover.rollover(after)
             model.sample(3000, after.timestamp(), after, 150)
             if not math.isclose(model.daily, 2500 * 30 / 3_600_000):
                 raise RuntimeError("Built-in daily rollover split is incorrect")
             if model.daily != model.monthly:
                 raise RuntimeError("Built-in monthly rollover split is incorrect")
+            if not math.isclose(model.yearly, 1 / 30):
+                raise RuntimeError("Built-in yearly rollover split is incorrect")
             rollover.stop()
             last_before_gap = None
             if EXPECT_SYNTHETIC_LIVE_VALUE:
@@ -182,8 +199,17 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                     raise RuntimeError("Built-in estimate did not accumulate energy")
                 if not 0.001 <= float(state.state) <= 0.1:
                     raise RuntimeError("Built-in estimate produced an unexpected kWh value")
+                counter_state = hass.states.get(counter)
+                if counter_state.state in ("unknown", "unavailable"):
+                    raise RuntimeError("Gateway energy did not become available")
+                if float(counter_state.state) <= 0:
+                    raise RuntimeError("Gateway energy did not accumulate")
                 if abs(float(hass.states.get(daily).state) - float(state.state)) > 0.000002:
                     raise RuntimeError("Daily estimate does not match the initial cumulative total")
+                if abs(float(hass.states.get(yearly).state) - float(state.state)) > 0.000002:
+                    raise RuntimeError(
+                        "Yearly estimate does not match the initial cumulative total"
+                    )
                 before_reload = float(state.state)
                 if not await hass.config_entries.async_reload(live_entry_id):
                     raise RuntimeError("Qcells live entry failed to reload")
@@ -194,6 +220,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                     ("qcells_live_energy_total", estimate),
                     ("qcells_live_energy_daily", daily),
                     ("qcells_live_energy_monthly", monthly),
+                    ("qcells_live_energy_yearly", yearly),
                     ("qcells_live_counter_raw", counter),
                 ):
                     if registry.async_get_entity_id("sensor", "qcells", unique_id) != entity_id:
@@ -282,10 +309,16 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                     "qcells_live_energy_total": estimate,
                     "qcells_live_energy_daily": daily,
                     "qcells_live_energy_monthly": monthly,
+                    "qcells_live_energy_yearly": yearly,
                     "qcells_live_counter_raw": counter,
                 }
                 await store.async_save(
-                    {"entity_id": estimate, "entity_ids": entity_ids, "value": float(state.state)}
+                    {
+                        "entity_id": estimate,
+                        "entity_ids": entity_ids,
+                        "value": float(state.state),
+                        "counter_entity_id": counter,
+                    }
                 )
 
                 async def save_at_shutdown(_event):
@@ -296,6 +329,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                                 "entity_id": estimate,
                                 "entity_ids": entity_ids,
                                 "value": float(state.state),
+                                "counter_entity_id": counter,
                             }
                         )
 
@@ -343,6 +377,14 @@ async def exercise_restored(hass: HomeAssistant, saved: dict) -> None:
         await asyncio.sleep(1)
     else:
         raise RuntimeError("Built-in estimate did not resume after restart")
+    counter_entity_id = saved["counter_entity_id"]
+    for _ in range(60):
+        counter_state = hass.states.get(counter_entity_id)
+        if counter_state and counter_state.state not in ("unknown", "unavailable"):
+            break
+        await asyncio.sleep(1)
+    else:
+        raise RuntimeError("Gateway energy did not resume after restart")
     if float(state.state) - saved["value"] > 0.02:
         raise RuntimeError("Built-in estimate included HA downtime")
     _LOGGER.warning("QCELLS_ENERGY_RESTART_PASSED")

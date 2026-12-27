@@ -83,7 +83,7 @@ class LivePayloadTests(unittest.TestCase):
 class GatewayCounterTests(unittest.TestCase):
     def test_reads_raw_counter_and_delta(self):
         text = json.dumps({"data": {"accb": {"power": {"total": 1, "accum": 700, "delta": 23}}}})
-        self.assertEqual(module.parse_gateway_counter(text), (700.0, 23.0))
+        self.assertEqual(module.parse_gateway_counter(text), module.GatewayCounter(700.0, 23.0))
 
     def test_counter_is_optional_and_validated(self):
         for data in (
@@ -99,7 +99,7 @@ class GatewayCounterTests(unittest.TestCase):
         huge = 10**400
         for accum, delta, expected in (
             (huge, 1, None),
-            (1, huge, (1.0, None)),
+            (1, huge, module.GatewayCounter(1.0, None)),
         ):
             text = json.dumps(
                 {

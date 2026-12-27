@@ -2,6 +2,15 @@
 
 import json
 import math
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class GatewayCounter:
+    """Observed gateway accumulator values in Wh."""
+
+    accum_wh: float
+    delta_wh: float | None
 
 
 def parse_live_payload(
@@ -48,8 +57,8 @@ def _number(value) -> float | None:
         return None
 
 
-def parse_gateway_counter(payload: str) -> tuple[float, float | None] | None:
-    """Return the gateway's raw `accum` and optional `delta`, if present.
+def parse_gateway_counter(payload: str) -> GatewayCounter | None:
+    """Return the gateway's raw `accum` and optional `delta` in Wh, if present.
 
     Observed as cumulative Wh (`delta` is the per-report increment); reset timing is unverified.
     """
@@ -57,7 +66,7 @@ def parse_gateway_counter(payload: str) -> tuple[float, float | None] | None:
         data = json.loads(payload)["data"]["accb"]
         block = data["power"]
         if isinstance(block, dict) and (accum := _number(block.get("accum"))) is not None:
-            return accum, _number(block.get("delta"))
+            return GatewayCounter(accum, _number(block.get("delta")))
     except (KeyError, TypeError, AttributeError, json.JSONDecodeError):
         pass
     return None

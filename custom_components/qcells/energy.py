@@ -12,15 +12,18 @@ class EnergyEstimate:
         self.timezone = timezone
         self.previous = None
         if saved is None:
-            self.total = self.daily = self.monthly = 0.0
+            self.total = self.daily = self.monthly = self.yearly = 0.0
             self.day = now.astimezone(timezone).date().isoformat()
             self.month = self.day[:7]
+            self.year = self.day[:4]
         else:
             self.total = self._value(saved["total"])
             self.daily = self._value(saved["daily"])
             self.monthly = self._value(saved["monthly"])
             self.day = saved["day"]
             self.month = saved["month"]
+            self.year = self.day[:4]
+            self.yearly = self._value(saved.get("yearly", self.total))
             date.fromisoformat(self.day)
             date.fromisoformat(f"{self.month}-01")
             self.rollover(now)
@@ -29,15 +32,20 @@ class EnergyEstimate:
     def _value(value: float) -> float:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError("Invalid stored energy estimate")
-        if not isfinite(value) or value < 0:
+        try:
+            result = float(value)
+        except OverflowError as err:
+            raise ValueError("Invalid stored energy estimate") from err
+        if not isfinite(result) or result < 0:
             raise ValueError("Invalid stored energy estimate")
-        return float(value)
+        return result
 
     def snapshot(self) -> dict:
         return {
             "total": self.total,
             "daily": self.daily,
             "monthly": self.monthly,
+            "yearly": self.yearly,
             "day": self.day,
             "month": self.month,
         }
@@ -45,12 +53,16 @@ class EnergyEstimate:
     def rollover(self, now: datetime) -> bool:
         day = now.astimezone(self.timezone).date().isoformat()
         month = day[:7]
+        year = day[:4]
         changed = False
         if day != self.day:
             self.day, self.daily = day, 0.0
             changed = True
         if month != self.month:
             self.month, self.monthly = month, 0.0
+            changed = True
+        if year != self.year:
+            self.year, self.yearly = year, 0.0
             changed = True
         return changed
 
@@ -74,9 +86,17 @@ class EnergyEstimate:
         local_now = now.astimezone(self.timezone)
         day_start = datetime.combine(local_now.date(), time.min, self.timezone)
         month_start = datetime.combine(local_now.date().replace(day=1), time.min, self.timezone)
+        year_start = datetime.combine(
+            local_now.date().replace(month=1, day=1), time.min, self.timezone
+        )
         tomorrow = datetime.combine(local_now.date() + timedelta(days=1), time.min, self.timezone)
         next_month_date = (local_now.date().replace(day=28) + timedelta(days=4)).replace(day=1)
         next_month = datetime.combine(next_month_date, time.min, self.timezone)
+        next_year = datetime.combine(
+            local_now.date().replace(year=local_now.year + 1, month=1, day=1),
+            time.min,
+            self.timezone,
+        )
 
         def integral(lower: float, upper: float) -> float:
             left, right = max(start, lower), min(timestamp, upper)
@@ -90,3 +110,4 @@ class EnergyEstimate:
         self.total += integral(start, timestamp)
         self.daily += integral(day_start.timestamp(), tomorrow.timestamp())
         self.monthly += integral(month_start.timestamp(), next_month.timestamp())
+        self.yearly += integral(year_start.timestamp(), next_year.timestamp())
