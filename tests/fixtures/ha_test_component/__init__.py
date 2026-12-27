@@ -73,6 +73,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             )
             if result["type"] != "create_entry":
                 raise RuntimeError("Qcells live setup failed")
+            live_entry_id = result["result"].entry_id
             duplicate = await hass.config_entries.flow.async_init(
                 "qcells", context={"source": SOURCE_USER}
             )
@@ -139,6 +140,9 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             monthly = registry.async_get_entity_id("sensor", "qcells", "qcells_live_energy_monthly")
             if not all((estimate, daily, monthly)):
                 raise RuntimeError("Built-in energy estimates were not registered")
+            counter = registry.async_get_entity_id("sensor", "qcells", "qcells_live_counter_raw")
+            if counter is None or registry.async_get(counter).disabled_by is None:
+                raise RuntimeError("Gateway counter is not registered as disabled by default")
             for entity_id in (estimate, daily, monthly):
                 state = hass.states.get(entity_id)
                 assert state.attributes["device_class"] == "energy"
@@ -180,6 +184,29 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                     raise RuntimeError("Built-in estimate produced an unexpected kWh value")
                 if abs(float(hass.states.get(daily).state) - float(state.state)) > 0.000002:
                     raise RuntimeError("Daily estimate does not match the initial cumulative total")
+                before_reload = float(state.state)
+                if not await hass.config_entries.async_reload(live_entry_id):
+                    raise RuntimeError("Qcells live entry failed to reload")
+                for unique_id, entity_id in (
+                    ("qcells_demo_power", power),
+                    ("qcells_demo_energy", energy),
+                    ("qcells_live_power", live_power),
+                    ("qcells_live_energy_total", estimate),
+                    ("qcells_live_energy_daily", daily),
+                    ("qcells_live_energy_monthly", monthly),
+                    ("qcells_live_counter_raw", counter),
+                ):
+                    if registry.async_get_entity_id("sensor", "qcells", unique_id) != entity_id:
+                        raise RuntimeError(f"Entity identity changed after reload: {unique_id}")
+                state = hass.states.get(estimate)
+                if state is None or float(state.state) < before_reload:
+                    raise RuntimeError("Built-in estimate lost energy after reload")
+                for _ in range(30):
+                    if live_value_is_valid():
+                        break
+                    await asyncio.sleep(1)
+                else:
+                    raise RuntimeError("Live power did not recover after reload")
             await mqtt.async_publish(hass, "qcells_demo/telemetry", '{"power_w":"bad"}')
             await asyncio.sleep(1)
             assert hass.states.get(power).state == "360.0"
@@ -248,12 +275,29 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                     raise RuntimeError("Built-in estimate did not recover")
                 if abs(float(state.state) - last_before_gap) > 0.000002:
                     raise RuntimeError("Built-in estimate integrated across an unavailable gap")
-                await store.async_save({"entity_id": estimate, "value": float(state.state)})
+                entity_ids = {
+                    "qcells_demo_power": power,
+                    "qcells_demo_energy": energy,
+                    "qcells_live_power": live_power,
+                    "qcells_live_energy_total": estimate,
+                    "qcells_live_energy_daily": daily,
+                    "qcells_live_energy_monthly": monthly,
+                    "qcells_live_counter_raw": counter,
+                }
+                await store.async_save(
+                    {"entity_id": estimate, "entity_ids": entity_ids, "value": float(state.state)}
+                )
 
                 async def save_at_shutdown(_event):
                     state = hass.states.get(estimate)
                     if state and state.state not in ("unknown", "unavailable"):
-                        await store.async_save({"entity_id": estimate, "value": float(state.state)})
+                        await store.async_save(
+                            {
+                                "entity_id": estimate,
+                                "entity_ids": entity_ids,
+                                "value": float(state.state),
+                            }
+                        )
 
                 hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, save_at_shutdown)
             _LOGGER.warning("QCELLS_SMOKE_PASSED")
@@ -266,6 +310,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
 async def exercise_restored(hass: HomeAssistant, saved: dict) -> None:
     """Verify built-in estimates restore and do not bridge downtime."""
+    registry = er.async_get(hass)
+    for unique_id, entity_id in saved["entity_ids"].items():
+        if registry.async_get_entity_id("sensor", "qcells", unique_id) != entity_id:
+            raise RuntimeError(f"Entity identity changed after restart: {unique_id}")
     entity_id = saved["entity_id"]
     for _ in range(60):
         state = hass.states.get(entity_id)

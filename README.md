@@ -1,15 +1,46 @@
 # Qcells Home Assistant integration
 
-This repository is an **experimental integration**. Its synthetic demo mode
-creates clearly labelled demo solar sensors. Its preliminary live mode connects
-directly to the configured gateway using a separate anonymous MQTT client and
-reads only its reported total power. It does not control a Qcells system.
-Gateway identity and energy counter semantics are not verified. Live energy
-entities are estimates calculated from power, not gateway counters; no
-per-inverter sensors are exposed.
+This Home Assistant integration reads local, read-only telemetry
+from an observed Q.HOME COMBINER gateway. It exposes reported solar power,
+locally estimated energy, and a disabled-by-default diagnostic gateway counter.
+It does not control the system. Compatibility is limited to the observed API;
+the exact model and firmware have not been confirmed. A separate synthetic demo
+mode provides labelled test sensors.
 
 For versioning, PR title conventions, and the manual release procedure, see
 [Versioning and releases](RELEASE.md).
+
+## Compatibility and data
+
+The integration has been tested with one Q.HOME COMBINER using anonymous MQTT
+and the message format described below. Its exact model and firmware are unknown.
+Other Qcells models, firmware versions and APIs are **unverified**; the presence
+of a Qcells name or a gateway does not establish compatibility. Only one live
+gateway per Home Assistant instance is supported.
+
+The [Qcells Q.HOME COMBINER installation manual share](https://media.qcells.com/s/aK8X4ZTY)
+and the user-supplied *Q.HOME COMBINER Quick Start Guide*
+(`Quick_Start_Guide_Q.HOME_COMBINER_2026-02_Rev04_NA`, cover P/N SDC00001
+Rev 9.1) provide hardware context. The guide names Q.HOME COMBINER 80 G1 on
+its cover and describes cloud connectivity on page 12; neither establishes the
+installed model, firmware or support for this local MQTT interface.
+
+Check installation paperwork or an externally visible equipment label for the
+model, or ask your installer or Qcells support for the model and firmware.
+Do not open electrical enclosures. The observed message `version` and `rev`
+fields have not been identified as firmware versions.
+
+| Data | Source and support |
+| --- | --- |
+| Gateway reported solar power | `ems/md/comp` → `data.accb.power.total`, in W. One comparison with the Qcells app was consistent; full calibration is unverified. |
+| Estimated solar energy, today, and this month | Locally calculated from power in kWh; estimates are not gateway meter readings and omit unknown intervals. |
+| Gateway energy counter | Disabled-by-default diagnostic `data.accb.power.accum`, observed as Wh, with `delta` in the `raw_delta` attribute. Reset behavior is unverified; do not use it as an Energy dashboard source. It retains its last value when the counter is missing or power becomes unavailable. |
+| Gateway identity | Observed `deviceId` is added to the HA device as its serial number; it does not identify model or firmware. |
+| Demo power and energy | Synthetic values from the separate test broker, not real system measurements. |
+
+Per-inverter records have been observed but are not exposed: their identity,
+units and cadence are unverified. No cloud API, system controls, consumption,
+grid, battery or per-inverter sensors are supported by this integration.
 
 ## Run locally
 
@@ -83,7 +114,7 @@ Assistant's clock. If readings remain unavailable, verify both clocks.
 
 The included test broker is separate from the gateway and serves only demo
 mode and synthetic test traffic. Do not change production HA's broker or point
-the synthetic demo at the gateway. Live telemetry is read-only and expires
+the synthetic demo at the gateway. Live power telemetry is read-only and expires
 when messages stop; malformed payloads are ignored. Do not publish commands,
 store real payloads or commit serial numbers, credentials or other identifying
 information. Restrict anonymous unencrypted MQTT to trusted networks.
@@ -151,14 +182,18 @@ Data source redundancy and cloud access are future work.
 
 ## HACS
 
-For personal use, an integration can be installed manually by copying its
-`custom_components/qcells` directory into Home Assistant's corresponding
-directory, then restarting. Synthetic demo mode uses the configured Home
+To install manually, download the source archive of a chosen GitHub release and
+copy its `custom_components/qcells` directory into Home Assistant's corresponding
+directory, then restart Home Assistant. Before the first release, a checkout
+can be copied instead, but its manifest version does not identify a released
+snapshot. To update, replace the integration files with those from the chosen
+release and restart; keep the existing Qcells configuration and stored data.
+Synthetic demo mode uses the configured Home
 Assistant MQTT integration and is intended for the included test broker.
-Preliminary live mode connects independently to the gateway host configured in
+Live mode connects independently to the gateway host configured in
 the Qcells flow, without using or replacing Home Assistant's MQTT broker. It
-also exposes estimated energy calculated from that power; it remains
-experimental and is not production-ready.
+also exposes estimated energy calculated from that power. Its compatibility
+and measurement limitations are described above.
 
 After publication, a public GitHub repository can also be added to HACS as a
 custom repository. Inclusion in the HACS default catalog is separate: it

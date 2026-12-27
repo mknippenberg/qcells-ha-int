@@ -1,4 +1,4 @@
-"""Constants for the experimental Qcells integration."""
+"""Constants for the Qcells integration."""
 
 DOMAIN = "qcells"
 DEMO_TOPIC = "qcells_demo/telemetry"

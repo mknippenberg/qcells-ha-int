@@ -42,7 +42,10 @@ def is_new_live_message(*, retained: bool, timestamp: float, last_timestamp: flo
 def _number(value) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value) if math.isfinite(value) and value >= 0 else None
+    try:
+        return float(value) if math.isfinite(value) and value >= 0 else None
+    except OverflowError:
+        return None
 
 
 def parse_gateway_counter(payload: str) -> tuple[float, float | None] | None:
