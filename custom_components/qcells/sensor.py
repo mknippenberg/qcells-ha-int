@@ -56,7 +56,7 @@ async def async_setup_entry(
         estimate = EnergyEstimate(ZoneInfo(hass.config.time_zone), dt_util.utcnow(), saved)
         energy = LiveEnergy(hass, estimate, store)
         async_add_entities(
-            [EnergySensor(energy, kind) for kind in ("total", "daily", "monthly")]
+            [EnergySensor(energy, kind) for kind in ("total", "daily", "monthly", "yearly")]
             + [LivePowerSensor(entry, energy), GatewayCounterSensor(energy)]
         )
     else:
@@ -187,9 +187,10 @@ class EnergySensor(SensorEntity):
         self.kind = kind
         self._attr_unique_id = f"{LIVE_UNIQUE_ID}_energy_{kind}"
         self._attr_name = {
-            "total": "Estimated solar energy",
+            "total": "Estimated solar energy since setup",
             "daily": "Estimated solar energy today",
             "monthly": "Estimated solar energy this month",
+            "yearly": "Estimated solar energy this year",
         }[kind]
 
     @property

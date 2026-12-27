@@ -138,7 +138,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             estimate = registry.async_get_entity_id("sensor", "qcells", "qcells_live_energy_total")
             daily = registry.async_get_entity_id("sensor", "qcells", "qcells_live_energy_daily")
             monthly = registry.async_get_entity_id("sensor", "qcells", "qcells_live_energy_monthly")
-            if not all((estimate, daily, monthly)):
+            yearly = registry.async_get_entity_id("sensor", "qcells", "qcells_live_energy_yearly")
+            if not all((estimate, daily, monthly, yearly)):
                 raise RuntimeError("Built-in energy estimates were not registered")
             counter = registry.async_get_entity_id("sensor", "qcells", "qcells_live_counter_raw")
             if counter is None or registry.async_get(counter).disabled_by is not None:
@@ -147,6 +148,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                 estimate,
                 daily,
                 monthly,
+                yearly,
             ):
                 state = hass.states.get(entity_id)
                 assert state.attributes["device_class"] == "energy"
@@ -174,6 +176,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                 raise RuntimeError("Built-in daily rollover split is incorrect")
             if model.daily != model.monthly:
                 raise RuntimeError("Built-in monthly rollover split is incorrect")
+            if not math.isclose(model.yearly, 1 / 30):
+                raise RuntimeError("Built-in yearly rollover split is incorrect")
             rollover.stop()
             last_before_gap = None
             if EXPECT_SYNTHETIC_LIVE_VALUE:
@@ -202,6 +206,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                     raise RuntimeError("Gateway energy did not accumulate")
                 if abs(float(hass.states.get(daily).state) - float(state.state)) > 0.000002:
                     raise RuntimeError("Daily estimate does not match the initial cumulative total")
+                if abs(float(hass.states.get(yearly).state) - float(state.state)) > 0.000002:
+                    raise RuntimeError(
+                        "Yearly estimate does not match the initial cumulative total"
+                    )
                 before_reload = float(state.state)
                 if not await hass.config_entries.async_reload(live_entry_id):
                     raise RuntimeError("Qcells live entry failed to reload")
@@ -212,6 +220,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                     ("qcells_live_energy_total", estimate),
                     ("qcells_live_energy_daily", daily),
                     ("qcells_live_energy_monthly", monthly),
+                    ("qcells_live_energy_yearly", yearly),
                     ("qcells_live_counter_raw", counter),
                 ):
                     if registry.async_get_entity_id("sensor", "qcells", unique_id) != entity_id:
@@ -300,6 +309,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                     "qcells_live_energy_total": estimate,
                     "qcells_live_energy_daily": daily,
                     "qcells_live_energy_monthly": monthly,
+                    "qcells_live_energy_yearly": yearly,
                     "qcells_live_counter_raw": counter,
                 }
                 await store.async_save(

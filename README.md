@@ -38,7 +38,7 @@ fields have not been identified as firmware versions.
 | Data | Source and support |
 | --- | --- |
 | Gateway reported solar power | `ems/md/comp` → `data.accb.power.total`, in W. One comparison with the Qcells app was consistent; full calibration is unverified. |
-| Estimated solar energy, today, and this month | Locally calculated from power in kWh; estimates are not gateway meter readings and omit unknown intervals. |
+| Estimated solar energy since setup, today, this month, and this year | Locally calculated from power in kWh; estimates are not gateway meter readings and omit unknown intervals. |
 | Gateway solar energy | Direct `data.accb.power.accum` in Wh, with `delta` in the `raw_delta` attribute. This `total_increasing` meter is the closest observed gateway value to production; its reset cadence remains unverified. |
 | Gateway identity | Observed `deviceId` is added to the HA device as its serial number; it does not identify model or firmware. |
 | Demo power and energy | Synthetic values from the separate test broker, not real system measurements. |
@@ -85,8 +85,8 @@ python3 tests/ha_smoke.py
 CI also runs Home Assistant smoke validation, Ruff and Hassfest. Tests use
 synthetic data and do not access the home network. The disposable HA smoke
 test checks the estimated energy and direct gateway meter metadata,
-accumulation, outage recovery and restoration after an HA restart. HACS validation is
-temporarily commented out because its action requires a public repository;
+accumulation, outage recovery and restoration after an HA restart. HACS
+validation is temporarily commented out because its action requires a public repository;
 re-enable it when preparing for HACS publication. To verify the direct live
 path against a gateway from an isolated disposable HA instance, run this from a
 network-connected development host:
@@ -139,36 +139,41 @@ and other trusted data before relying on production values.
 
 ## Estimated solar energy
 
-Live mode automatically creates **Estimated solar energy**, **Estimated solar
-energy today**, and **Estimated solar energy this month** on the Qcells Gateway
-device. No Integral or Utility Meter helper is required. The cumulative sensor
-and both summaries are in kWh with device class `energy` and state class
-`total_increasing`. Daily and monthly summaries reset at local midnight and
-the start of the local month.
+Live mode automatically creates **Estimated solar energy since setup**,
+**Estimated solar energy today**, **Estimated solar energy this month**, and
+**Estimated solar energy this year** on the Qcells Gateway device. No Integral
+or Utility Meter helper is required. All four sensors are in kWh with device
+class `energy` and state class `total_increasing`. Daily, monthly, and yearly
+summaries reset at local midnight, the start of the local month, and the start
+of the local year.
 
 To install an update, copy `custom_components/qcells` to Home Assistant's
 `custom_components/qcells` and restart HA. Keep the existing live Qcells
 configuration. In **Settings > Devices & services > Qcells**, check that all
-three estimates, **Gateway solar energy**, and **Gateway reported solar
+four estimates, **Gateway solar energy**, and **Gateway reported solar
 power** appear and update.
 In **Developer Tools > States**, check their kWh metadata and confirm that
 the total increases after two live readings. Compare its change over time with
 the Qcells app, allowing for sampling and rounding differences.
 
 In **Settings > Dashboards > Energy**, add a **Solar production** source and
-select either the integration's cumulative **Estimated solar energy** or
-**Gateway solar energy** after comparing them. View daily and monthly
+select either the integration's cumulative
+**Estimated solar energy since setup** or **Gateway solar energy** after
+comparing them. View daily and monthly
 statistics in the Energy dashboard; statistics can take time to appear.
 Do not add both sensors or an old helper as solar sources, or production will
 be counted twice.
 
-On first setup, all three estimates start at zero. The first valid power reading
+On first setup, all four estimates start at zero. The first valid power reading
 establishes a baseline; only the next continuous valid reading can add energy.
-The first daily and monthly summaries are therefore partial until their next
-respective rollover; later periods can also be incomplete if readings are
-missing. No earlier production is backfilled because the integration has no
-continuous power samples before setup. Gateway counter-derived energy is
-described separately below.
+The current day, month, and year are partial if the integration was enabled
+after their start; later periods can also be incomplete if readings are
+missing. The **since setup** total is not a lifetime system meter. Yearly and
+total values should be described as collected since integration setup, while
+monthly values are useful for comparison when the integration has collected
+most of the month. No earlier production is backfilled because the integration
+has no continuous power samples before setup. Gateway counter-derived energy
+is described separately below.
 
 The estimate uses trapezoidal integration between successive valid W readings
 less than 150 seconds apart. It does not bridge rejected readings, disconnects,
@@ -213,9 +218,9 @@ history and do not appear before the entity has collected data.
 
 In **Settings > Dashboards > Energy**, select **Gateway solar energy** when the
 gateway meter is the preferred production source, or keep the existing
-**Estimated solar energy** source. Do not select both: they describe the same
-production and would double-count it. Existing estimated entity IDs and
-statistics are preserved.
+**Estimated solar energy since setup** source. Do not select both: they
+describe the same production and would double-count it. Existing estimated
+entity IDs and statistics are preserved.
 
 ## Install with HACS or Marketplace
 

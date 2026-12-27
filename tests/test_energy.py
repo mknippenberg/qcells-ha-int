@@ -26,6 +26,7 @@ class EnergyTests(unittest.TestCase):
         self.assertAlmostEqual(energy.total, 1 / 30)
         self.assertAlmostEqual(energy.daily, 1 / 30)
         self.assertAlmostEqual(energy.monthly, 1 / 30)
+        self.assertAlmostEqual(energy.yearly, 1 / 30)
 
     def test_disconnect_long_gap_and_restart_never_bridge(self):
         now = datetime(2026, 5, 1, 12, tzinfo=UTC)
@@ -54,10 +55,31 @@ class EnergyTests(unittest.TestCase):
         self.assertAlmostEqual(energy.total, 1 / 30)
         self.assertAlmostEqual(energy.daily, 2500 * 30 / 3_600_000)
         self.assertAlmostEqual(energy.monthly, energy.daily)
+        self.assertAlmostEqual(energy.yearly, 1 / 30)
         restored = EnergyEstimate(ZONE, after + timedelta(days=32), energy.snapshot())
         self.assertEqual(restored.total, energy.total)
         self.assertEqual(restored.daily, 0)
         self.assertEqual(restored.monthly, 0)
+        self.assertEqual(restored.yearly, energy.yearly)
+
+    def test_year_boundary_resets_yearly_but_preserves_total(self):
+        before = datetime(2026, 12, 31, 23, 59, 30, tzinfo=ZONE)
+        after = datetime(2027, 1, 1, 0, 0, 30, tzinfo=ZONE)
+        energy = EnergyEstimate(ZONE, before)
+        energy.sample(3600, before.timestamp(), before, 150)
+        energy.sample(3600, after.timestamp(), after, 150)
+        self.assertAlmostEqual(energy.total, 0.06)
+        self.assertAlmostEqual(energy.daily, 0.03)
+        self.assertAlmostEqual(energy.monthly, 0.03)
+        self.assertAlmostEqual(energy.yearly, 0.03)
+
+    def test_migrates_existing_total_as_current_year_estimate(self):
+        now = datetime(2026, 12, 27, 12, tzinfo=UTC)
+        saved = EnergyEstimate(ZONE, now).snapshot()
+        saved["total"] = 2.5
+        del saved["yearly"]
+        restored = EnergyEstimate(ZONE, now, saved)
+        self.assertEqual(restored.yearly, 2.5)
 
     def test_dst_day_uses_utc_elapsed_time(self):
         before = datetime(2026, 3, 8, 7, 59, 30, tzinfo=UTC)
